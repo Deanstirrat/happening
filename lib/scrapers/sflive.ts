@@ -52,22 +52,16 @@ export class SfliveScraper extends BaseScraper {
 
     do {
       try {
-        const response = await axios.get(
-          `${this.BASE_URL}/wp-json/wp/v2/vibemap_event`,
-          {
-            params: { per_page: this.PER_PAGE, page },
-            headers: {
-              "User-Agent": "Mozilla/5.0 (compatible; happening-sf/1.0)",
-            },
-            timeout: 15000,
-          }
-        );
+        const response = await axios.get(`${this.BASE_URL}/wp-json/wp/v2/vibemap_event`, {
+          params: { per_page: this.PER_PAGE, page },
+          headers: {
+            "User-Agent": "Mozilla/5.0 (compatible; happening-sf/1.0)",
+          },
+          timeout: 15000,
+        });
 
         if (page === 1) {
-          totalPages = parseInt(
-            response.headers["x-wp-totalpages"] ?? "1",
-            10
-          );
+          totalPages = parseInt(response.headers["x-wp-totalpages"] ?? "1", 10);
         }
 
         const items: any[] = response.data;
@@ -98,7 +92,7 @@ export class SfliveScraper extends BaseScraper {
           const { imageUrl, description } = await this.fetchPageMeta(c.pageLink);
           if (imageUrl && !c.event.imageUrl) c.event.imageUrl = imageUrl;
           if (description && !c.event.description) c.event.description = description;
-        })
+        }),
       );
     }
 
@@ -116,11 +110,7 @@ export class SfliveScraper extends BaseScraper {
     return deduped.map((c) => c.event);
   }
 
-  private parseItem(
-    item: any,
-    now: Date,
-    windowEnd: Date
-  ): { event: ScrapedEvent; pageLink: string } | null {
+  private parseItem(item: any, now: Date, windowEnd: Date): { event: ScrapedEvent; pageLink: string } | null {
     // Title is HTML-encoded; use cheerio to strip tags and decode entities
     const titleHtml = item.title?.rendered ?? "";
     const title = cheerio.load(titleHtml)("body").text().trim();
@@ -152,24 +142,17 @@ export class SfliveScraper extends BaseScraper {
     if (isOnlineTagged) return null;
 
     const endRaw: string = m.vibemap_event_end_date ?? "";
-    let endDate = endRaw ? parseSfliveDate(endRaw) ?? undefined : undefined;
+    let endDate = endRaw ? (parseSfliveDate(endRaw) ?? undefined) : undefined;
 
-    const venueName: string | undefined =
-      m.vibemap_event_venue_name || undefined;
-    const venueAddress: string | undefined =
-      m.vibemap_event_venue_address || undefined;
+    const venueName: string | undefined = m.vibemap_event_venue_name || undefined;
+    const venueAddress: string | undefined = m.vibemap_event_venue_address || undefined;
 
     // Use coordinates from the API directly to skip Nominatim geocoding
     const latRaw = m.vibemap_event_venue_latitude;
     const lngRaw = m.vibemap_event_venue_longitude;
-    const latitude =
-      latRaw != null && latRaw !== "" && latRaw !== 0
-        ? parseFloat(String(latRaw))
-        : undefined;
+    const latitude = latRaw != null && latRaw !== "" && latRaw !== 0 ? parseFloat(String(latRaw)) : undefined;
     const longitude =
-      lngRaw != null && lngRaw !== "" && lngRaw !== 0
-        ? parseFloat(String(lngRaw))
-        : undefined;
+      lngRaw != null && lngRaw !== "" && lngRaw !== 0 ? parseFloat(String(lngRaw)) : undefined;
 
     const priceRaw: string = m.vibemap_event_price ?? "";
     const price = priceRaw || undefined;
@@ -179,13 +162,9 @@ export class SfliveScraper extends BaseScraper {
     const imagesRaw = m.vibemap_event_images;
     let imageUrl: string | undefined;
     try {
-      const parsed =
-        typeof imagesRaw === "string" && imagesRaw
-          ? JSON.parse(imagesRaw)
-          : imagesRaw;
+      const parsed = typeof imagesRaw === "string" && imagesRaw ? JSON.parse(imagesRaw) : imagesRaw;
       if (Array.isArray(parsed) && parsed[0]) {
-        imageUrl =
-          typeof parsed[0] === "string" ? parsed[0] : parsed[0]?.url;
+        imageUrl = typeof parsed[0] === "string" ? parsed[0] : parsed[0]?.url;
       }
     } catch {
       // malformed JSON — no image
@@ -194,11 +173,8 @@ export class SfliveScraper extends BaseScraper {
     const sourceUrl: string = m.vibemap_event_url || item.link || this.BASE_URL;
     const pageLink: string = item.link || this.BASE_URL;
 
-    // If end time crosses midnight, it will be less than start — add one day
-    if (endDate && !isNaN(endDate.getTime()) && endDate < startDate) {
-      endDate = new Date(endDate.getTime() + 86400000);
-    }
-
+    // Preserve the source range for runner validation. A bad date can
+    // also look like an overnight show and must not be silently extended.
     return {
       event: {
         title,

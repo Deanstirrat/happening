@@ -9,6 +9,7 @@ const ALLOWED_EDIT_FIELDS = new Set([
   "endDate",
   "allDay",
   "venueName",
+  "venueAddress",
   "price",
   "imageUrl",
   "description",
@@ -23,11 +24,16 @@ function sanitizeEdits(raw: unknown): Record<string, unknown> | null {
   const out: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
     if (!ALLOWED_EDIT_FIELDS.has(key)) continue;
-    if (key === "allDay") {
+    if (key === "endDate" && value === null) {
+      out[key] = null;
+    } else if (key === "allDay") {
       out[key] = Boolean(value);
     } else if (key === "tags") {
       if (Array.isArray(value)) {
-        out[key] = value.map((t) => String(t).trim().slice(0, 60)).filter(Boolean).slice(0, 25);
+        out[key] = value
+          .map((t) => String(t).trim().slice(0, 60))
+          .filter(Boolean)
+          .slice(0, 25);
       } else if (typeof value === "string") {
         out[key] = value
           .split(",")
@@ -43,10 +49,7 @@ function sanitizeEdits(raw: unknown): Record<string, unknown> | null {
   return Object.keys(out).length > 0 ? out : null;
 }
 
-export async function POST(
-  req: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-) {
+export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
 
   let body: { suggestedEdits?: unknown; comment?: unknown; email?: unknown; isOrganizer?: unknown };

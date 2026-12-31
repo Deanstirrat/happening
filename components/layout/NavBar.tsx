@@ -12,6 +12,9 @@ export default function NavBar({ isSignedIn = false }: { isSignedIn?: boolean })
   const router = useRouter();
   const searchParams = useSearchParams();
   const [searchVal, setSearchVal] = useState(searchParams.get("search") ?? "");
+  useEffect(() => {
+    setSearchVal(searchParams.get("search") ?? "");
+  }, [searchParams]);
   const [searchFocused, setSearchFocused] = useState(false);
   const [savedCount, setSavedCount] = useState(0);
 
@@ -29,6 +32,8 @@ export default function NavBar({ isSignedIn = false }: { isSignedIn?: boolean })
     router.refresh();
   }
 
+  const query =
+    (pathname === "/" || pathname === "/map") && searchParams.size ? "?" + searchParams.toString() : "";
   const isActive = (href: string) => pathname.startsWith(href);
 
   function handleSearch(e: React.FormEvent) {
@@ -39,7 +44,7 @@ export default function NavBar({ isSignedIn = false }: { isSignedIn?: boolean })
     } else {
       params.delete("search");
     }
-    router.push(`/?${params.toString()}`);
+    router.push(`${pathname === "/map" ? "/map" : "/"}?${params.toString()}`);
   }
 
   return (
@@ -51,11 +56,13 @@ export default function NavBar({ isSignedIn = false }: { isSignedIn?: boolean })
         </Link>
 
         {/* Nav links — hidden on mobile when search is focused */}
-        <div className={`flex items-center min-w-0 flex-1 sm:flex-initial overflow-x-auto no-scrollbar transition-all duration-200 ${searchFocused ? "hidden sm:flex" : "flex"}`}>
-          <NavLink href="/" active={pathname === "/" || pathname.startsWith("/events")}>
+        <div
+          className={`order-last basis-full justify-between sm:order-none sm:basis-auto items-center min-w-0 flex-1 sm:flex-initial flex-wrap sm:overflow-x-auto no-scrollbar transition-all duration-200 ${searchFocused ? "hidden sm:flex" : "flex"}`}
+        >
+          <NavLink href={"/" + query} active={pathname === "/" || pathname.startsWith("/events")}>
             explore
           </NavLink>
-          <NavLink href="/map" active={isActive("/map")}>
+          <NavLink href={"/map" + query} active={isActive("/map")}>
             map
           </NavLink>
           <NavLink href="/saved" active={isActive("/saved")}>
@@ -80,7 +87,9 @@ export default function NavBar({ isSignedIn = false }: { isSignedIn?: boolean })
         </div>
 
         {/* Auth */}
-        <div className={`shrink-0 transition-all duration-200 ${searchFocused ? "hidden sm:flex" : "flex"}`}>
+        <div
+          className={`ml-auto shrink-0 transition-all duration-200 ${searchFocused ? "hidden sm:flex" : "flex"}`}
+        >
           {isSignedIn ? (
             <button
               onClick={handleLogout}
@@ -107,11 +116,9 @@ export default function NavBar({ isSignedIn = false }: { isSignedIn?: boolean })
           className="order-last basis-full min-w-0 sm:order-none sm:basis-auto sm:flex-1 sm:max-w-sm transition-all duration-200"
         >
           <div className="relative">
-            <Search
-              size={14}
-              className="absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant"
-            />
+            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant" />
             <input
+              aria-label="Search events and venues"
               type="text"
               placeholder="events..."
               value={searchVal}
@@ -127,22 +134,12 @@ export default function NavBar({ isSignedIn = false }: { isSignedIn?: boolean })
   );
 }
 
-function NavLink({
-  href,
-  active,
-  children,
-}: {
-  href: string;
-  active: boolean;
-  children: React.ReactNode;
-}) {
+function NavLink({ href, active, children }: { href: string; active: boolean; children: React.ReactNode }) {
   return (
     <Link
       href={href}
       className={`font-body text-xs font-semibold uppercase tracking-widest px-2 sm:px-3 py-1.5 rounded-full shrink-0 whitespace-nowrap transition-colors ${
-        active
-          ? "text-on-surface bg-surface-container"
-          : "text-on-surface-variant hover:text-on-surface"
+        active ? "text-on-surface bg-surface-container" : "text-on-surface-variant hover:text-on-surface"
       }`}
     >
       {children}

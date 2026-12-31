@@ -7,6 +7,7 @@ interface Props {
 }
 
 const navItems = [
+  { key: "quality", label: "quality", href: "/admin/quality" },
   { key: "metrics", label: "metrics", href: "/admin/metrics" },
   { key: "costs", label: "costs", href: "/admin/costs" },
   { key: "submissions", label: "submissions", href: "/admin/submissions" },
@@ -22,23 +23,11 @@ const navItems = [
 ];
 
 // Pages that map to the "reports" nav item
-const reportsKeys = new Set([
-  "reports",
-  "feature-requests",
-  "corrections",
-  "bug-reports",
-  "event-reports",
-]);
+const reportsKeys = new Set(["reports", "feature-requests", "corrections", "bug-reports", "event-reports"]);
 
 export default async function AdminNav({ current }: Props) {
-  const [
-    pendingCount,
-    ungeocodedRows,
-    newRequestCount,
-    correctionCount,
-    eventReportCount,
-    bugReportCount,
-  ] = await Promise.all([
+  const [pendingCount, ungeocodedRows, newRequestCount, correctionCount, eventReportCount, bugReportCount] =
+    await Promise.all([
       prisma.event.count({ where: { status: "PENDING" } }),
       // Future events live without coordinates — surfaced for venue-mapping triage.
       // Match the Ungeocoded page's own filter (PUBLISHED|PENDING) so the badge
@@ -60,9 +49,7 @@ export default async function AdminNav({ current }: Props) {
       prisma.eventReport.count({ where: { status: { not: "RESOLVED" } } }),
       prisma.bugReport.count({ where: { status: { not: "RESOLVED" } } }),
     ]);
-  const ungeocodedCount = ungeocodedRows.filter(
-    (e) => !isServiceAreaTBA(e.venueName)
-  ).length;
+  const ungeocodedCount = ungeocodedRows.filter((e) => !isServiceAreaTBA(e.venueName)).length;
 
   const badges: Record<string, number> = {
     submissions: pendingCount,
@@ -80,9 +67,7 @@ export default async function AdminNav({ current }: Props) {
             key={item.key}
             href={item.href}
             className={`flex items-center gap-1 transition-colors ${
-              isActive
-                ? "text-on-surface font-semibold"
-                : "hover:text-on-surface"
+              isActive ? "text-on-surface font-semibold" : "hover:text-on-surface"
             }`}
           >
             {item.label}

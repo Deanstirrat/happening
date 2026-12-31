@@ -13,11 +13,7 @@ interface InterestButtonProps {
   variant?: Variant;
 }
 
-export default function InterestButton({
-  eventId,
-  initialCount,
-  variant = "detail",
-}: InterestButtonProps) {
+export default function InterestButton({ eventId, initialCount, variant = "detail" }: InterestButtonProps) {
   const [count, setCount] = useState(initialCount);
   const [interested, setInterested] = useState(false);
   const [pending, setPending] = useState(false);
@@ -28,6 +24,13 @@ export default function InterestButton({
     setInterested(isEventSaved(eventId));
   }, [eventId]);
 
+  const [message, setMessage] = useState("");
+  useEffect(() => {
+    if (message) {
+      const t = setTimeout(() => setMessage(""), 3200);
+      return () => clearTimeout(t);
+    }
+  }, [message]);
   async function toggle(e: React.MouseEvent) {
     // Cards wrap this button in a <Link>; don't navigate or bubble.
     e.preventDefault();
@@ -35,6 +38,7 @@ export default function InterestButton({
     if (pending) return;
 
     const next = !interested;
+    setMessage("");
     // Optimistic update.
     setInterested(next);
     if (next) setPopping(true);
@@ -50,6 +54,7 @@ export default function InterestButton({
       });
       if (!res.ok) throw new Error("request failed");
       const data = await res.json();
+      setMessage(next ? "Saved on this device" : "Removed from saved");
       // Reconcile with authoritative server count.
       if (typeof data.count === "number") setCount(data.count);
       if (typeof data.interested === "boolean") {
@@ -57,6 +62,7 @@ export default function InterestButton({
         setEventSaved(eventId, data.interested);
       }
     } catch {
+      setMessage("Couldn’t save. Try again.");
       // Revert on failure.
       setInterested(!next);
       setCount((c) => Math.max(0, c + (next ? -1 : 1)));
@@ -90,13 +96,24 @@ export default function InterestButton({
         onClick={toggle}
         aria-pressed={interested}
         aria-label={label}
-        className={`btn-secondary w-full py-3 text-sm flex items-center justify-center gap-2 ${
+        title={message || label}
+        className={`relative z-20 btn-secondary w-full py-3 text-sm flex items-center justify-center gap-2 ${
           interested ? "!bg-primary/15" : ""
         }`}
       >
         {heartWrap(15)}
         {interested ? "interested" : "i'm interested"}
         {countLabel && <span className="opacity-70">· {countLabel}</span>}
+        <span
+          role="status"
+          className={
+            message
+              ? "absolute bottom-full right-0 mb-1 bg-black text-white rounded px-2 py-1 text-xs w-max max-w-40"
+              : "sr-only"
+          }
+        >
+          {message}
+        </span>
       </button>
     );
   }
@@ -113,12 +130,23 @@ export default function InterestButton({
       onClick={toggle}
       aria-pressed={interested}
       aria-label={label}
-      className={`flex items-center gap-1 rounded-full min-h-[1.75rem] px-2.5 py-1 text-[0.7rem] font-body font-semibold transition-all ${pillBase} ${
+      title={message || label}
+      className={`relative z-20 flex items-center gap-1 rounded-full min-h-[1.75rem] px-2.5 py-1 text-[0.7rem] font-body font-semibold transition-all ${pillBase} ${
         interested ? "ring-1 ring-primary/60" : ""
       }`}
     >
       {heartWrap(12)}
       {countLabel || "interested"}
+      <span
+        role="status"
+        className={
+          message
+            ? "absolute bottom-full right-0 mb-1 bg-black text-white rounded px-2 py-1 text-xs w-max max-w-40"
+            : "sr-only"
+        }
+      >
+        {message}
+      </span>
     </button>
   );
 }

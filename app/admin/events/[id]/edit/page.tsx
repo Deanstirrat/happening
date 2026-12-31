@@ -26,6 +26,8 @@ export default async function EditEventPage({ params }: Props) {
       allDay: true,
       venueName: true,
       venueAddress: true,
+      latitude: true,
+      longitude: true,
       neighborhood: true,
       category: true,
       price: true,
@@ -50,12 +52,8 @@ export default async function EditEventPage({ params }: Props) {
   return (
     <div className="max-w-screen-md mx-auto px-4 sm:px-6 py-8">
       <div className="mb-8">
-        <h1 className="font-headline font-black text-3xl text-on-surface lowercase">
-          edit event
-        </h1>
-        <p className="font-body text-on-surface-variant text-sm mt-1 truncate">
-          {event.title}
-        </p>
+        <h1 className="font-headline font-black text-3xl text-on-surface lowercase">edit event</h1>
+        <p className="font-body text-on-surface-variant text-sm mt-1 truncate">{event.title}</p>
       </div>
       <div className="mb-6 flex items-center gap-3">
         <span className="font-body text-sm text-on-surface-variant">Featured:</span>

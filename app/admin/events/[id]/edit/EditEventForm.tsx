@@ -15,6 +15,8 @@ interface EventData {
   allDay: boolean;
   venueName: string | null;
   venueAddress: string | null;
+  latitude: number | null;
+  longitude: number | null;
   neighborhood: string | null;
   category: EventCategory | null;
   price: string | null;
@@ -63,6 +65,8 @@ export default function EditEventForm({ event }: { event: EventData }) {
   const [endDate, setEndDate] = useState(toDatetimeLocal(event.endDate));
   const [venueName, setVenueName] = useState(event.venueName ?? "");
   const [venueAddress, setVenueAddress] = useState(event.venueAddress ?? "");
+  const [lat, setLat] = useState(String(event.latitude ?? ""));
+  const [lon, setLon] = useState(String(event.longitude ?? ""));
   const [neighborhood, setNeighborhood] = useState(event.neighborhood ?? "");
   const [category, setCategory] = useState<string>(event.category ?? "");
   const [price, setPrice] = useState(event.price ?? "");
@@ -91,11 +95,16 @@ export default function EditEventForm({ event }: { event: EventData }) {
         endDate: endDate ? (allDay ? sfIsoFromDateOnly(endDate) : sfIsoFromDatetimeLocal(endDate)) : null,
         venueName: venueName || null,
         venueAddress: venueAddress || null,
+        latitude: lat ? Number(lat) : null,
+        longitude: lon ? Number(lon) : null,
         neighborhood: neighborhood || null,
         category: category || null,
         price: price || null,
         isFree,
-        tags: tags.split(",").map((t) => t.trim()).filter(Boolean),
+        tags: tags
+          .split(",")
+          .map((t) => t.trim())
+          .filter(Boolean),
         sourceUrl,
         imageUrl: imageUrl || null,
         status,
@@ -114,13 +123,12 @@ export default function EditEventForm({ event }: { event: EventData }) {
 
   const inputClass =
     "w-full font-body text-sm text-on-surface bg-surface-container rounded-xl px-4 py-2.5 border border-transparent focus:border-on-surface-variant focus:outline-none transition-colors";
-  const labelClass = "block font-body text-xs font-semibold text-on-surface-variant uppercase tracking-wide mb-1";
+  const labelClass =
+    "block font-body text-xs font-semibold text-on-surface-variant uppercase tracking-wide mb-1";
 
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-6">
-      {error && (
-        <p className="font-body text-sm text-[#ef4444]">{error}</p>
-      )}
+      {error && <p className="font-body text-sm text-[#ef4444]">{error}</p>}
 
       <div>
         <label className={labelClass}>Title</label>
@@ -156,8 +164,8 @@ export default function EditEventForm({ event }: { event: EventData }) {
                 setStartDate((v) => v.slice(0, 10));
                 setEndDate((v) => v.slice(0, 10));
               } else {
-                setStartDate((v) => v.length === 10 ? `${v}T12:00` : v);
-                setEndDate((v) => v.length === 10 ? `${v}T12:00` : v);
+                setStartDate((v) => (v.length === 10 ? `${v}T12:00` : v));
+                setEndDate((v) => (v.length === 10 ? `${v}T12:00` : v));
               }
             }}
             className="w-4 h-4 accent-[#4ade80]"
@@ -203,7 +211,11 @@ export default function EditEventForm({ event }: { event: EventData }) {
           <input
             type="text"
             value={venueAddress}
-            onChange={(e) => setVenueAddress(e.target.value)}
+            onChange={(e) => {
+              setVenueAddress(e.target.value);
+              setLat("");
+              setLon("");
+            }}
             className={inputClass}
           />
         </div>
@@ -211,6 +223,40 @@ export default function EditEventForm({ event }: { event: EventData }) {
 
       <div className="grid grid-cols-2 gap-4">
         <div>
+          <label className={labelClass}>
+            Latitude
+            <input
+              type="number"
+              step="any"
+              min="-90"
+              max="90"
+              value={lat}
+              onChange={(e) => setLat(e.target.value)}
+              className={inputClass}
+            />
+          </label>
+          <label className={labelClass}>
+            Longitude
+            <input
+              type="number"
+              step="any"
+              min="-180"
+              max="180"
+              value={lon}
+              onChange={(e) => setLon(e.target.value)}
+              className={inputClass}
+            />
+          </label>
+          {lat && lon && (
+            <a
+              className="underline block my-2"
+              href={"https://maps.google.com/?q=" + lat + "," + lon}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Check pin
+            </a>
+          )}
           <label className={labelClass}>Neighborhood</label>
           <select
             value={neighborhood}
@@ -219,20 +265,20 @@ export default function EditEventForm({ event }: { event: EventData }) {
           >
             <option value="">— none —</option>
             {SF_NEIGHBORHOODS.map((n) => (
-              <option key={n} value={n}>{n}</option>
+              <option key={n} value={n}>
+                {n}
+              </option>
             ))}
           </select>
         </div>
         <div>
           <label className={labelClass}>Category</label>
-          <select
-            value={category}
-            onChange={(e) => setCategory(e.target.value)}
-            className={inputClass}
-          >
+          <select value={category} onChange={(e) => setCategory(e.target.value)} className={inputClass}>
             <option value="">— none —</option>
             {Object.entries(CATEGORY_LABELS).map(([value, label]) => (
-              <option key={value} value={value}>{label}</option>
+              <option key={value} value={value}>
+                {label}
+              </option>
             ))}
           </select>
         </div>

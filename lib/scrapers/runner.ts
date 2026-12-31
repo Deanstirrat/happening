@@ -1,3 +1,4 @@
+import { cleanAddress } from "../verifiedLocations";
 import { prisma } from "@/lib/prisma";
 import { geocodeEvent } from "@/lib/geocode";
 import { resolveVenueId } from "@/lib/venueLink";
@@ -5,13 +6,19 @@ import { categorizeEvent } from "@/lib/categorize";
 import { BaseScraper } from "./base";
 import { tokenize, isFuzzyMatch, areLikelyDifferentEvents, isVenueFuzzyMatch, MIN_TOKENS } from "@/lib/fuzzy";
 import { tagRecurringEvents } from "@/lib/recurring";
-import { sfDayKey, sfDayStart } from "@/lib/sfDate";
+import { sfDayKey, sfDayStart, sfDayEnd } from "@/lib/sfDate";
 import { isTooFarFromSf } from "@/lib/geo";
 import { parseMeta, pickStoredDescription } from "@/lib/enrichDescription";
 import { isPlaceholderVenue, isServiceAreaTBA } from "@/lib/venues";
 import { isSpecificSourceUrl, isGenericVenue, isTimeUnknown } from "@/lib/merge/signals";
 import { SCRAPE_RUN_HISTORY } from "./health";
-import { isVirtualEvent, isBabyOrSeniorLibraryEvent, isCanceledEvent, isOutOfAreaVenue, isSpamEvent } from "@/lib/ingestFilters";
+import {
+  isVirtualEvent,
+  isBabyOrSeniorLibraryEvent,
+  isCanceledEvent,
+  isOutOfAreaVenue,
+  isSpamEvent,
+} from "@/lib/ingestFilters";
 import { implausibleDateReason } from "@/lib/eventDateGuard";
 
 // Name-only music sources that scrape the whole Bay Area. Their out-of-area
@@ -227,7 +234,7 @@ async function fetchMetaFromSourceUrl(url: string): Promise<{ imageUrl?: string;
 // failure here is swallowed after being surfaced to the server console.
 async function recordScrapeRun(
   sourceId: string,
-  run: { ok: boolean; scraped?: number; inserted?: number; error?: string }
+  run: { ok: boolean; scraped?: number; inserted?: number; error?: string },
 ) {
   try {
     await prisma.scrapeRun.create({
@@ -255,9 +262,7 @@ async function recordScrapeRun(
   }
 }
 
-export async function runScraper(
-  slug: string
-): Promise<{ scraped: number; inserted: number }> {
+export async function runScraper(slug: string): Promise<{ scraped: number; inserted: number }> {
   const scraper = SCRAPERS[slug];
   if (!scraper) throw new Error(`Unknown scraper: ${slug}`);
 
@@ -287,7 +292,7 @@ export async function runScraper(
 async function scrapeSource(
   slug: string,
   sourceId: string,
-  scraper: BaseScraper
+  scraper: BaseScraper,
 ): Promise<{ scraped: number; inserted: number }> {
   console.log(`[${slug}] Scraping...`);
   const events = await scraper.scrape();
@@ -304,7 +309,7 @@ async function scrapeSource(
           const { imageUrl, description } = await fetchMetaFromSourceUrl(event.sourceUrl);
           if (imageUrl && !event.imageUrl) event.imageUrl = imageUrl;
           if (description && !event.description) event.description = description;
-        })
+        }),
       );
     }
   }
@@ -324,16 +329,31 @@ async function scrapeSource(
   // Pre-build per-SF-day cache to avoid O(n²) DB queries in the dedup loop.
   const dayEventsCache = new Map<string, DayEvent[]>();
   for (const event of events) {
+    event.venueAddress = cleanAddress(event.venueAddress);
+    if (event.endDate && !(event.endDate > event.startDate)) {
+      event.tags = [...(event.tags ?? []), "check-end"];
+      event.endDate = undefined;
+    }
     const incomingTokens = tokenize(event.title);
     const needsDayCheck = incomingTokens.size >= MIN_TOKENS || Boolean(event.venueName);
     if (!needsDayCheck) continue;
     const key = sfDayKey(event.startDate);
     if (dayEventsCache.has(key)) continue;
     const dayStart = sfDayStart(key);
-    const dayEnd = new Date(dayStart.getTime() + 86400000);
+    const dayEnd = new Date(+sfDayEnd(sfDayKey(dayStart)) + 1);
     const rows = await prisma.event.findMany({
       where: { startDate: { gte: dayStart, lt: dayEnd } },
-      select: { id: true, title: true, sourceUrl: true, imageUrl: true, venueName: true, description: true, startDate: true, endDate: true, allDay: true },
+      select: {
+        id: true,
+        title: true,
+        sourceUrl: true,
+        imageUrl: true,
+        venueName: true,
+        description: true,
+        startDate: true,
+        endDate: true,
+        allDay: true,
+      },
     });
     dayEventsCache.set(key, rows);
   }
@@ -349,10 +369,15 @@ async function scrapeSource(
   let inserted = 0;
 
   for (const event of events) {
+    if (/insert band name|weekday template/i.test(event.title)) continue;
     const dedupeHash = scraper.computeDedupeHash(event);
 
     // Skip blocklisted events (by hash, URL, or title)
-    if (blockedHashes.has(dedupeHash) || blockedUrls.has(event.sourceUrl) || blockedTitles.has(event.title.toLowerCase().trim())) {
+    if (
+      blockedHashes.has(dedupeHash) ||
+      blockedUrls.has(event.sourceUrl) ||
+      blockedTitles.has(event.title.toLowerCase().trim())
+    ) {
       console.log(`[${slug}] Blocked: "${event.title}"`);
       continue;
     }
@@ -390,7 +415,7 @@ async function scrapeSource(
       (isOutOfAreaVenue(event.venueName) || isOutOfAreaVenue(event.venueAddress))
     ) {
       console.log(
-        `[${slug}] Out-of-area venue (skipped): "${event.title}" @ ${event.venueName ?? event.venueAddress}`
+        `[${slug}] Out-of-area venue (skipped): "${event.title}" @ ${event.venueName ?? event.venueAddress}`,
       );
       continue;
     }
@@ -458,10 +483,15 @@ async function scrapeSource(
       if (promoteTime) {
         enrichments.startDate = event.startDate;
         enrichments.allDay = false;
+        if (existing.endDate && existing.endDate <= event.startDate) enrichments.endDate = null;
       }
 
       if (Object.keys(enrichments).length === 0) return;
-      await prisma.event.update({ where: { id: existing.id }, data: enrichments });
+      const changed = await prisma.event.updateMany({
+        where: { id: existing.id, reviewed: false, mergedIntoId: null },
+        data: enrichments,
+      });
+      if (!changed.count) return;
 
       if (promoteTime) {
         // Keep the in-run day cache consistent so later events in this batch
@@ -486,13 +516,23 @@ async function scrapeSource(
     if (isSpecificSourceUrl(event.sourceUrl)) {
       const sfDay = sfDayKey(event.startDate);
       const sfDayStartDate = sfDayStart(sfDay);
-      const sfDayEndDate = new Date(sfDayStartDate.getTime() + 86400000);
+      const sfDayEndDate = new Date(+sfDayEnd(sfDay) + 1);
       const urlMatch = await prisma.event.findFirst({
         where: {
           sourceUrl: event.sourceUrl,
           startDate: { gte: sfDayStartDate, lt: sfDayEndDate },
         },
-        select: { id: true, sourceUrl: true, imageUrl: true, description: true, title: true, venueName: true, startDate: true, endDate: true, allDay: true },
+        select: {
+          id: true,
+          sourceUrl: true,
+          imageUrl: true,
+          description: true,
+          title: true,
+          venueName: true,
+          startDate: true,
+          endDate: true,
+          allDay: true,
+        },
       });
       if (urlMatch) {
         console.log(`[${slug}] Source URL duplicate: "${event.title}" (${event.sourceUrl})`);
@@ -509,8 +549,6 @@ async function scrapeSource(
     if (needsDayCheck) {
       // Use SF-local day boundaries so evening events (stored as next UTC day) are
       // compared against the correct SF calendar day's events.
-      const dayStart = sfDayStart(sfDayKey(event.startDate));
-      const dayEnd = new Date(dayStart.getTime() + 86400000);
 
       const dayEvents = dayEventsCache.get(sfDayKey(event.startDate)) ?? [];
 
@@ -560,7 +598,9 @@ async function scrapeSource(
           return shared / minSize >= 0.5 && !areLikelyDifferentEvents(incomingTokens, existingTokens);
         });
         if (sameTimeVenueMatch) {
-          console.log(`[${slug}] Same-time+venue duplicate: "${event.title}" ≈ "${sameTimeVenueMatch.title}" at ${event.venueName}`);
+          console.log(
+            `[${slug}] Same-time+venue duplicate: "${event.title}" ≈ "${sameTimeVenueMatch.title}" at ${event.venueName}`,
+          );
           await enrichExisting(sameTimeVenueMatch);
           continue;
         }
@@ -586,7 +626,9 @@ async function scrapeSource(
             return shared >= 2 && !areLikelyDifferentEvents(incomingTokens, existingTokens);
           });
           if (venuePartialMatch) {
-            console.log(`[${slug}] Venue+title duplicate: "${event.title}" ≈ "${venuePartialMatch.title}" at ${event.venueName}`);
+            console.log(
+              `[${slug}] Venue+title duplicate: "${event.title}" ≈ "${venuePartialMatch.title}" at ${event.venueName}`,
+            );
             await enrichExisting(venuePartialMatch);
             continue;
           }
@@ -603,10 +645,12 @@ async function scrapeSource(
         if (incomingTitleNorm === incomingVenueNorm) {
           // Case 1: incoming is a venue-as-title placeholder — find the real event at the same venue
           const venueMatch = dayEvents.find(
-            (e) => e.venueName && normalizeStr(e.venueName) === incomingVenueNorm
+            (e) => e.venueName && normalizeStr(e.venueName) === incomingVenueNorm,
           );
           if (venueMatch) {
-            console.log(`[${slug}] Venue-as-title duplicate: "${event.title}" skipped, existing: "${venueMatch.title}"`);
+            console.log(
+              `[${slug}] Venue-as-title duplicate: "${event.title}" skipped, existing: "${venueMatch.title}"`,
+            );
             await enrichExisting(venueMatch);
             continue;
           }
@@ -619,9 +663,11 @@ async function scrapeSource(
             return existingTitleNorm === existingVenueNorm && existingVenueNorm === incomingVenueNorm;
           });
           if (placeholderMatch) {
-            console.log(`[${slug}] Replacing venue-as-title placeholder "${placeholderMatch.title}" → "${event.title}"`);
-            await prisma.event.update({
-              where: { id: placeholderMatch.id },
+            console.log(
+              `[${slug}] Replacing venue-as-title placeholder "${placeholderMatch.title}" → "${event.title}"`,
+            );
+            await prisma.event.updateMany({
+              where: { id: placeholderMatch.id, reviewed: false },
               data: {
                 title: event.title,
                 dedupeHash: scraper.computeDedupeHash(event),
@@ -669,9 +715,13 @@ async function scrapeSource(
     const isPlaceholder = isPlaceholderVenue(event.venueName);
     const placeholderHold = isPlaceholder && !isServiceAreaTBA(event.venueName);
     if (placeholderHold) {
-      console.log(`[${slug}] Unplaceable placeholder — holding PENDING: "${event.title}" (${event.venueName})`);
+      console.log(
+        `[${slug}] Unplaceable placeholder — holding PENDING: "${event.title}" (${event.venueName})`,
+      );
     } else if (isPlaceholder) {
-      console.log(`[${slug}] Location-TBA (local) — publishing off-map: "${event.title}" (${event.venueName})`);
+      console.log(
+        `[${slug}] Location-TBA (local) — publishing off-map: "${event.title}" (${event.venueName})`,
+      );
     }
 
     // Date plausibility guard (#215): a scraper that mis-parses a date (most
@@ -680,10 +730,15 @@ async function scrapeSource(
     // they surface in the admin Submissions tab, same as placeholder holds.
     const dateHoldReason = implausibleDateReason(event.startDate);
     if (dateHoldReason) {
-      console.log(`[${slug}] Implausible date (${dateHoldReason}) — holding PENDING: "${event.title}" (${event.startDate.toISOString()})`);
+      console.log(
+        `[${slug}] Implausible date (${dateHoldReason}) — holding PENDING: "${event.title}" (${event.startDate.toISOString()})`,
+      );
     }
 
-    const holdPending = placeholderHold || dateHoldReason != null;
+    const holdPending =
+      placeholderHold ||
+      dateHoldReason != null ||
+      (slug === "sflive" && /1015\.com\/events\//i.test(event.sourceUrl));
 
     // Link to the normalized Venue table when the venue is known. Same matching
     // as geocodeEvent (pass slug so SFPL branch labels resolve for sfpl only).

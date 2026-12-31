@@ -1,7 +1,8 @@
+import { eventTime, formatPrice } from "@/lib/eventDisplay";
 import Link from "next/link";
 import Image from "next/image";
 import { Repeat2, Star, MapPin } from "lucide-react";
-import { formatCarouselDateSF, formatCarouselDateOnlySF, formatTimeSF } from "@/lib/sfDate";
+import { formatCarouselDateSF, formatCarouselDateOnlySF } from "@/lib/sfDate";
 import type { EventSummary } from "@/lib/types";
 import { CATEGORY_LABELS, CATEGORY_COLORS } from "@/lib/types";
 import { serviceAreaTBACity } from "@/lib/venues";
@@ -16,25 +17,15 @@ function fallbackGradient(color: string, strong = false): string {
   return `linear-gradient(160deg, ${color}${a} 0%, ${color}14 55%, transparent 80%), radial-gradient(120% 100% at 85% 0%, ${color}30, transparent 60%)`;
 }
 
-
 function recurringLabel(event: EventSummary): string | null {
   if (!event.tags?.includes("recurring")) return null;
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: "America/Los_Angeles",
-    weekday: "long",
-  }).formatToParts(new Date(event.startDate));
-  const day = parts.find((p) => p.type === "weekday")?.value?.toLowerCase() ?? "";
-  return day ? `every ${day}` : null;
+  return "more dates";
 }
 
 const NEIGHBORHOOD_DISPLAY: Record<string, string> = {
   "South of Market": "SoMa",
   "Downtown/Civic Center": "Downtown",
 };
-
-function formatPrice(price: string): string {
-  return price.startsWith("$") ? price : `$${price}`;
-}
 
 interface EventCardProps {
   event: EventSummary;
@@ -43,9 +34,9 @@ interface EventCardProps {
 
 export default function EventCard({ event, featured = false }: EventCardProps) {
   const carouselDate = event.allDay
-    ? formatCarouselDateOnlySF(new Date(event.startDate))
+    ? formatCarouselDateOnlySF(new Date(event.startDate)) + " · " + eventTime(event)
     : formatCarouselDateSF(new Date(event.startDate));
-  const time = event.allDay ? null : formatTimeSF(new Date(event.startDate));
+  const time = eventTime(event);
   const categoryLabel = event.category ? CATEGORY_LABELS[event.category] : null;
   const categoryColor = event.category ? CATEGORY_COLORS[event.category] : "#3a3a3a";
   const fallbackImage = resolveFallbackImage({
@@ -62,11 +53,18 @@ export default function EventCard({ event, featured = false }: EventCardProps) {
 
   if (featured) {
     return (
-      <Link href={`/events/${event.id}`} className="block group">
+      <article className="relative block group isolate">
         <div
-          className="relative rounded-lg overflow-hidden aspect-[16/9] bg-surface-container card-lift"
+          className="relative rounded-lg overflow-hidden min-h-60 aspect-[16/9] bg-surface-container card-lift"
           style={{ "--card-accent": "rgba(255, 0, 0, 0.35)" } as React.CSSProperties}
         >
+          <Link
+            aria-label={
+              event.title + " · " + eventTime(event, true) + " · " + (event.venueName ?? "Location TBA")
+            }
+            href={`/events/${event.id}`}
+            className="absolute inset-0 z-10 rounded-lg focus-visible:ring-2"
+          />
           {imageUrl ? (
             <>
               <Image
@@ -125,7 +123,7 @@ export default function EventCard({ event, featured = false }: EventCardProps) {
           </div>
 
           {/* Bottom content */}
-          <div className="absolute bottom-0 left-0 right-0 p-5">
+          <div className="absolute bottom-0 left-0 right-0 p-4 bg-gradient-to-t from-black via-black/85 to-transparent">
             {/* Chips row: bottom on sm+ only */}
             <div className="hidden sm:flex gap-2 mb-2">
               {neighborhood && (
@@ -144,7 +142,7 @@ export default function EventCard({ event, featured = false }: EventCardProps) {
             </div>
 
             {/* Title */}
-            <h3 className="font-headline font-bold text-2xl text-white leading-tight mb-2 lowercase">
+            <h3 className="font-headline font-bold text-xl sm:text-2xl line-clamp-2 text-white leading-tight mb-2 lowercase">
               {event.title}
             </h3>
 
@@ -157,38 +155,33 @@ export default function EventCard({ event, featured = false }: EventCardProps) {
 
             {/* Date/time + interest */}
             <div className="flex items-center justify-between gap-4">
-              <span className="text-white/70 text-xs font-body uppercase tracking-wide">
-                {carouselDate}
-              </span>
-              <InterestButton
-                eventId={event.id}
-                initialCount={event.interestCount ?? 0}
-                variant="overlay"
-              />
+              <span className="text-white/70 text-xs font-body uppercase tracking-wide">{carouselDate}</span>
+              <InterestButton eventId={event.id} initialCount={event.interestCount ?? 0} variant="overlay" />
             </div>
           </div>
         </div>
-      </Link>
+      </article>
     );
   }
 
   // Compact card (side / grid)
   return (
-    <Link href={`/events/${event.id}`} className="block group">
+    <article className="relative block group isolate">
       <div
-        className="bg-surface-container rounded-DEFAULT overflow-hidden flex gap-3 p-3 card-lift hover:bg-surface-container-high"
+        className="relative bg-surface-container rounded-DEFAULT overflow-hidden flex gap-3 p-3 card-lift hover:bg-surface-container-high"
         style={{ "--card-accent": `${categoryColor}55` } as React.CSSProperties}
       >
+        <Link
+          aria-label={
+            event.title + " · " + eventTime(event, true) + " · " + (event.venueName ?? "Location TBA")
+          }
+          href={`/events/${event.id}`}
+          className="absolute inset-0 z-10 rounded-lg focus-visible:ring-2"
+        />
         {/* Thumbnail */}
         <div className="relative w-16 h-16 shrink-0 rounded-[0.75rem] overflow-hidden bg-surface-container-high">
           {imageUrl ? (
-            <FadeImage
-              src={imageUrl}
-              alt={event.title}
-              fill
-              className="object-cover"
-              sizes="64px"
-            />
+            <FadeImage src={imageUrl} alt={event.title} fill className="object-cover" sizes="64px" />
           ) : fallbackImage ? (
             <CategoryImage
               src={fallbackImage}
@@ -197,10 +190,7 @@ export default function EventCard({ event, featured = false }: EventCardProps) {
               gradient={fallbackGradient(categoryColor)}
             />
           ) : (
-            <div
-              className="absolute inset-0"
-              style={{ background: fallbackGradient(categoryColor) }}
-            />
+            <div className="absolute inset-0" style={{ background: fallbackGradient(categoryColor) }} />
           )}
         </div>
 
@@ -223,9 +213,12 @@ export default function EventCard({ event, featured = false }: EventCardProps) {
           {event.spotifyArtist && (
             <div className="flex items-center gap-1 mt-1">
               <svg width="9" height="9" viewBox="0 0 24 24" fill="#1DB954" className="shrink-0">
-                <path d="M12 0C5.4 0 0 5.4 0 12s5.4 12 12 12 12-5.4 12-12S18.66 0 12 0zm5.521 17.34c-.24.359-.66.48-1.021.24-2.82-1.74-6.36-2.101-10.561-1.141-.418.122-.779-.179-.899-.539-.12-.421.18-.78.54-.9 4.56-1.021 8.52-.6 11.64 1.32.42.18.479.659.301 1.02zm1.44-3.3c-.301.42-.841.6-1.262.3-3.239-1.98-8.159-2.58-11.939-1.38-.479.12-1.02-.12-1.14-.6-.12-.48.12-1.021.6-1.141C9.6 9.9 15 10.561 18.72 12.84c.361.181.54.78.241 1.2zm.12-3.36C15.24 8.4 8.82 8.16 5.16 9.301c-.6.179-1.2-.181-1.38-.721-.18-.601.18-1.2.72-1.381 4.26-1.26 11.28-1.02 15.721 1.621.539.3.719 1.02.419 1.56-.299.421-1.02.599-1.559.3z"/>
+                <path d="M12 0C5.4 0 0 5.4 0 12s5.4 12 12 12 12-5.4 12-12S18.66 0 12 0zm5.521 17.34c-.24.359-.66.48-1.021.24-2.82-1.74-6.36-2.101-10.561-1.141-.418.122-.779-.179-.899-.539-.12-.421.18-.78.54-.9 4.56-1.021 8.52-.6 11.64 1.32.42.18.479.659.301 1.02zm1.44-3.3c-.301.42-.841.6-1.262.3-3.239-1.98-8.159-2.58-11.939-1.38-.479.12-1.02-.12-1.14-.6-.12-.48.12-1.021.6-1.141C9.6 9.9 15 10.561 18.72 12.84c.361.181.54.78.241 1.2zm.12-3.36C15.24 8.4 8.82 8.16 5.16 9.301c-.6.179-1.2-.181-1.38-.721-.18-.601.18-1.2.72-1.381 4.26-1.26 11.28-1.02 15.721 1.621.539.3.719 1.02.419 1.56-.299.421-1.02.599-1.559.3z" />
               </svg>
-              <span className="text-xs font-body font-medium truncate max-w-[14rem]" style={{ color: "#1DB954" }}>
+              <span
+                className="text-xs font-body font-medium truncate max-w-[14rem]"
+                style={{ color: "#1DB954" }}
+              >
                 {event.spotifyArtist}
               </span>
             </div>
@@ -250,22 +243,18 @@ export default function EventCard({ event, featured = false }: EventCardProps) {
               </span>
             )}
             <span className="ml-auto shrink-0">
-              <InterestButton
-                eventId={event.id}
-                initialCount={event.interestCount ?? 0}
-                variant="compact"
-              />
+              <InterestButton eventId={event.id} initialCount={event.interestCount ?? 0} variant="compact" />
             </span>
           </div>
         </div>
       </div>
-    </Link>
+    </article>
   );
 }
 
 // Grid variant (used in tuesday, etc.)
-export function EventCardGrid({ event }: { event: EventSummary }) {
-  const time = event.allDay ? null : formatTimeSF(new Date(event.startDate));
+export function EventCardGrid({ event, showDay = false }: { event: EventSummary; showDay?: boolean }) {
+  const time = eventTime(event, showDay);
   const categoryLabel = event.category ? CATEGORY_LABELS[event.category] : null;
   const categoryColor = event.category ? CATEGORY_COLORS[event.category] : "#3a3a3a";
   const fallbackImage = resolveFallbackImage({
@@ -281,11 +270,18 @@ export function EventCardGrid({ event }: { event: EventSummary }) {
   const tbaCity = serviceAreaTBACity(event.venueName);
 
   return (
-    <Link href={`/events/${event.id}`} className="block group">
+    <article className="relative block group isolate">
       <div
-        className={`bg-surface-container rounded-DEFAULT overflow-hidden card-lift hover:bg-surface-container-high${event.featured ? " ring-1 ring-primary/40" : ""}`}
+        className={`relative bg-surface-container rounded-DEFAULT overflow-hidden card-lift hover:bg-surface-container-high${event.featured ? " ring-1 ring-primary/40" : ""}`}
         style={{ "--card-accent": `${categoryColor}55` } as React.CSSProperties}
       >
+        <Link
+          aria-label={
+            event.title + " · " + eventTime(event, true) + " · " + (event.venueName ?? "Location TBA")
+          }
+          href={`/events/${event.id}`}
+          className="absolute inset-0 z-10 rounded-lg focus-visible:ring-2"
+        />
         {/* Image */}
         <div className="relative aspect-[4/3] bg-surface-container-high">
           {imageUrl ? (
@@ -315,10 +311,7 @@ export function EventCardGrid({ event }: { event: EventSummary }) {
               imageClassName="object-cover transition-transform duration-500 group-hover:scale-105"
             />
           ) : (
-            <div
-              className="absolute inset-0"
-              style={{ background: fallbackGradient(categoryColor) }}
-            >
+            <div className="absolute inset-0" style={{ background: fallbackGradient(categoryColor) }}>
               {categoryLabel && (
                 <span
                   className="absolute inset-0 flex items-center justify-center font-headline font-black text-7xl lowercase select-none"
@@ -345,26 +338,22 @@ export function EventCardGrid({ event }: { event: EventSummary }) {
           {event.spotifyArtist && (
             <div className="absolute bottom-2 left-2 flex items-center gap-1 bg-[#1DB954] text-black text-[0.6rem] font-body font-semibold px-2 py-1 rounded-full max-w-[85%]">
               <svg width="8" height="8" viewBox="0 0 24 24" fill="currentColor" className="shrink-0">
-                <path d="M12 0C5.4 0 0 5.4 0 12s5.4 12 12 12 12-5.4 12-12S18.66 0 12 0zm5.521 17.34c-.24.359-.66.48-1.021.24-2.82-1.74-6.36-2.101-10.561-1.141-.418.122-.779-.179-.899-.539-.12-.421.18-.78.54-.9 4.56-1.021 8.52-.6 11.64 1.32.42.18.479.659.301 1.02zm1.44-3.3c-.301.42-.841.6-1.262.3-3.239-1.98-8.159-2.58-11.939-1.38-.479.12-1.02-.12-1.14-.6-.12-.48.12-1.021.6-1.141C9.6 9.9 15 10.561 18.72 12.84c.361.181.54.78.241 1.2zm.12-3.36C15.24 8.4 8.82 8.16 5.16 9.301c-.6.179-1.2-.181-1.38-.721-.18-.601.18-1.2.72-1.381 4.26-1.26 11.28-1.02 15.721 1.621.539.3.719 1.02.419 1.56-.299.421-1.02.599-1.559.3z"/>
+                <path d="M12 0C5.4 0 0 5.4 0 12s5.4 12 12 12 12-5.4 12-12S18.66 0 12 0zm5.521 17.34c-.24.359-.66.48-1.021.24-2.82-1.74-6.36-2.101-10.561-1.141-.418.122-.779-.179-.899-.539-.12-.421.18-.78.54-.9 4.56-1.021 8.52-.6 11.64 1.32.42.18.479.659.301 1.02zm1.44-3.3c-.301.42-.841.6-1.262.3-3.239-1.98-8.159-2.58-11.939-1.38-.479.12-1.02-.12-1.14-.6-.12-.48.12-1.021.6-1.141C9.6 9.9 15 10.561 18.72 12.84c.361.181.54.78.241 1.2zm.12-3.36C15.24 8.4 8.82 8.16 5.16 9.301c-.6.179-1.2-.181-1.38-.721-.18-.601.18-1.2.72-1.381 4.26-1.26 11.28-1.02 15.721 1.621.539.3.719 1.02.419 1.56-.299.421-1.02.599-1.559.3z" />
               </svg>
               <span className="truncate">{event.spotifyArtist}</span>
             </div>
           )}
           <div className="absolute bottom-2 right-2">
-            <InterestButton
-              eventId={event.id}
-              initialCount={event.interestCount ?? 0}
-              variant="overlay"
-            />
+            <InterestButton eventId={event.id} initialCount={event.interestCount ?? 0} variant="overlay" />
           </div>
         </div>
 
         {/* Info */}
-        <div className="p-3 h-[5.5rem] overflow-hidden flex flex-col">
+        <div className="p-3 min-h-[5.5rem] overflow-hidden flex flex-col">
           <h3 className="font-body font-semibold text-sm text-on-surface leading-tight line-clamp-2 mb-0.5 group-hover:text-primary transition-colors">
             {event.title}
           </h3>
-          <p className="text-on-surface-variant text-xs font-body truncate flex items-center gap-1 min-w-0">
+          <p className="text-on-surface-variant text-xs font-body flex flex-wrap items-center gap-1 min-w-0">
             {time && <span className="shrink-0">{time}</span>}
             {time && (tbaCity || event.venueName) && <span className="shrink-0">·</span>}
             {tbaCity ? (
@@ -376,10 +365,7 @@ export function EventCardGrid({ event }: { event: EventSummary }) {
             )}
           </p>
           <div className="flex items-center justify-between mt-auto">
-            <span
-              className="text-[0.6rem] font-body font-medium"
-              style={{ color: categoryColor }}
-            >
+            <span className="text-[0.6rem] font-body font-medium" style={{ color: categoryColor }}>
               {categoryLabel}
             </span>
             <span className="text-[0.6rem] font-body font-medium text-on-surface-variant">
@@ -388,7 +374,6 @@ export function EventCardGrid({ event }: { event: EventSummary }) {
           </div>
         </div>
       </div>
-    </Link>
+    </article>
   );
 }
-

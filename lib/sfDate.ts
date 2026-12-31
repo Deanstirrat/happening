@@ -14,16 +14,12 @@ export function sfDateFromLocal(
   month: number,
   day: number,
   hours: number,
-  minutes: number
+  minutes: number,
 ): Date {
-  // Use noon UTC as a DST-safe reference to compute the SF offset for this date
-  const ref = new Date(Date.UTC(year, month - 1, day, 12));
-  const sfHourAtNoonUTC = Number(
-    new Intl.DateTimeFormat("en-US", { timeZone: TZ, hour: "numeric", hour12: false }).format(ref)
-  );
-  const offsetHours = sfHourAtNoonUTC - 12; // e.g. -7 for PDT, -8 for PST
-  // Convert SF local → UTC: subtract the (negative) offset
-  return new Date(Date.UTC(year, month - 1, day, hours - offsetHours, minutes));
+  // Try the earlier occurrence of a repeated hour. Spring gaps move forward.
+  const wall = Date.UTC(year, month - 1, day, hours, minutes);
+  const early = new Date(wall + 7 * 3600000);
+  return sfHourOf(early) === new Date(wall).getUTCHours() ? early : new Date(wall + 8 * 3600000);
 }
 
 /**
@@ -48,29 +44,19 @@ export function formatDatetimeLocalSF(date: Date): string {
 /** Returns the UTC timestamp for midnight (start of day) in SF timezone for a YYYY-MM-DD string */
 export function sfDayStart(dateStr: string): Date {
   const [y, m, d] = dateStr.split("-").map(Number);
-  // Use noon UTC as a reference (safe from DST boundary issues)
-  const ref = new Date(Date.UTC(y, m - 1, d, 12));
-  const sfHourAtNoonUTC = Number(
-    new Intl.DateTimeFormat("en-US", { timeZone: TZ, hour: "numeric", hour12: false }).format(ref)
-  );
-  const offsetHours = sfHourAtNoonUTC - 12; // e.g. -7 for PDT, -8 for PST
-  return new Date(Date.UTC(y, m - 1, d, -offsetHours));
+  return sfDateFromLocal(y, m, d, 0, 0);
 }
 
 /** Returns the UTC timestamp for 23:59:59.999 (end of day) in SF timezone for a YYYY-MM-DD string */
 export function sfDayEnd(dateStr: string): Date {
   const [y, m, d] = dateStr.split("-").map(Number);
-  const ref = new Date(Date.UTC(y, m - 1, d, 12));
-  const sfHourAtNoonUTC = Number(
-    new Intl.DateTimeFormat("en-US", { timeZone: TZ, hour: "numeric", hour12: false }).format(ref)
-  );
-  const offsetHours = sfHourAtNoonUTC - 12;
-  return new Date(Date.UTC(y, m - 1, d, 23 - offsetHours, 59, 59, 999));
+  return new Date(sfDateFromLocal(y, m, d + 1, 0, 0).getTime() - 1);
 }
 
 /** Returns YYYY-MM-DD in SF timezone */
+const dayFormatter = new Intl.DateTimeFormat("sv-SE", { timeZone: TZ });
 export function sfDayKey(date: Date): string {
-  return new Intl.DateTimeFormat("sv-SE", { timeZone: TZ }).format(date);
+  return dayFormatter.format(date);
 }
 
 export function isTodaySF(date: Date): boolean {
@@ -162,29 +148,31 @@ export function formatCarouselDateOnlySF(date: Date): string {
 }
 
 /** Returns the SF local hour (0-23) for a given Date */
+const hourFormatter = new Intl.DateTimeFormat("en-US", { timeZone: TZ, hour: "numeric", hourCycle: "h23" });
 export function sfHourOf(date: Date): number {
-  const h = Number(
-    new Intl.DateTimeFormat("en-US", { timeZone: TZ, hour: "numeric", hour12: false }).format(date)
-  );
+  const h = Number(hourFormatter.format(date));
   return h === 24 ? 0 : h;
 }
 
 /** Returns the SF local minute (0-59) for a given Date */
 export function sfMinuteOf(date: Date): number {
-  return Number(
-    new Intl.DateTimeFormat("en-US", { timeZone: TZ, minute: "numeric" }).format(date)
-  );
+  return Number(new Intl.DateTimeFormat("en-US", { timeZone: TZ, minute: "numeric" }).format(date));
 }
 
 /** Returns true if the SF local hour falls within the named time-of-day bucket */
 export function matchesTimeOfDay(date: Date, bucket: string): boolean {
   const h = sfHourOf(date);
   switch (bucket) {
-    case "morning":   return h >= 6 && h < 12;
-    case "afternoon": return h >= 12 && h < 18;
-    case "evening":   return h >= 18 && h < 22;
-    case "night":     return h >= 22 || h < 6;
-    default:          return true;
+    case "morning":
+      return h >= 6 && h < 12;
+    case "afternoon":
+      return h >= 12 && h < 18;
+    case "evening":
+      return h >= 18 && h < 22;
+    case "night":
+      return h >= 22 || h < 6;
+    default:
+      return true;
   }
 }
 

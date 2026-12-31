@@ -401,3 +401,9 @@ input[type="date"] {
   right: -3px;
   background: linear-gradient(135deg, #ff7a18, #ff0000);
 }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
+  .reveal-scroll {opacity:1 !important; transform:none !important}
+}
+:focus-visible { outline: 2px solid #f5c451; outline-offset: 3px }

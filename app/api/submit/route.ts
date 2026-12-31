@@ -1,3 +1,5 @@
+import { geocodeEvent } from "@/lib/geocode";
+import { formatDateLongSF, formatTimeSF, sfDateFromLocal } from "@/lib/sfDate";
 import { NextRequest, NextResponse } from "next/server";
 import { createEvent, parseDate, rejectionMessage } from "@/lib/createEvent";
 import { prisma } from "@/lib/prisma";
@@ -41,10 +43,36 @@ export async function POST(req: NextRequest) {
         {
           error: `Could not parse date: "${dateRaw}". Please use a format like "April 5, 2026" or "4/5/2026".`,
         },
-        { status: 400 }
+        { status: 400 },
       );
     }
 
+    if (!timeRaw?.trim())
+      startDate.setTime(
+        sfDateFromLocal(
+          startDate.getFullYear(),
+          startDate.getMonth() + 1,
+          startDate.getDate(),
+          12,
+          0,
+        ).getTime(),
+      );
+    if (body.previewOnly === true) {
+      const geo = await geocodeEvent({
+        title,
+        startDate,
+        venueName,
+        venueAddress,
+        sourceUrl: sourceUrl || "",
+      });
+      return NextResponse.json({
+        when:
+          formatDateLongSF(startDate) +
+          " · " +
+          (timeRaw?.trim() ? formatTimeSF(startDate) + " Pacific" : "Time TBA"),
+        location: geo.latitude == null ? null : [geo.latitude, geo.longitude].join(","),
+      });
+    }
     const result = await createEvent({
       title,
       dateRaw,

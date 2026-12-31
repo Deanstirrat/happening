@@ -1,3 +1,4 @@
+import { geocodeEvent } from "@/lib/geocode";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getAdminUser } from "@/lib/auth";
@@ -14,6 +15,7 @@ const APPLYABLE_FIELDS = new Set([
   "endDate",
   "allDay",
   "venueName",
+  "venueAddress",
   "price",
   "imageUrl",
   "description",
@@ -52,7 +54,10 @@ export async function PATCH(req: NextRequest) {
         eventUpdate.tags = Array.isArray(value)
           ? value.map((t) => String(t).trim()).filter(Boolean)
           : typeof value === "string"
-            ? value.split(",").map((t) => t.trim()).filter(Boolean)
+            ? value
+                .split(",")
+                .map((t) => t.trim())
+                .filter(Boolean)
             : [];
       } else if (key === "allDay") {
         eventUpdate.allDay = Boolean(value);
@@ -65,7 +70,32 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ error: "No applyable edits" }, { status: 400 });
     }
 
-    await Promise.all([
+    const original = await prisma.event.findUniqueOrThrow({
+      where: { id: correction.eventId },
+      include: { source: true },
+    });
+    const start = (eventUpdate.startDate ?? original.startDate) as Date;
+    const end = ("endDate" in eventUpdate ? eventUpdate.endDate : original.endDate) as Date | null;
+    if (eventUpdate.startDate === null || (end && !(end > start)))
+      return NextResponse.json({ error: "End must be after start" }, { status: 400 });
+    if ("venueName" in eventUpdate || "venueAddress" in eventUpdate) {
+      const geo = await geocodeEvent(
+        {
+          title: original.title,
+          startDate: start,
+          sourceUrl: original.sourceUrl,
+          venueName: String(eventUpdate.venueName ?? original.venueName ?? ""),
+          venueAddress: String(
+            eventUpdate.venueAddress ?? ("venueName" in eventUpdate ? "" : (original.venueAddress ?? "")),
+          ),
+        },
+        original.source.slug,
+      );
+      Object.assign(eventUpdate, geo, { geocoded: geo.latitude != null, venueId: null });
+      if ("venueName" in eventUpdate && !("venueAddress" in eventUpdate)) eventUpdate.venueAddress = null;
+    }
+    eventUpdate.reviewed = true;
+    await prisma.$transaction([
       prisma.event.update({ where: { id: correction.eventId }, data: eventUpdate }),
       prisma.eventCorrection.update({ where: { id }, data: { status: "RESOLVED" } }),
     ]);

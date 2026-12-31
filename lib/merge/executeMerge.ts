@@ -19,6 +19,7 @@ import { synthesizeCluster } from "@/lib/merge/adjudicate";
 /** Columns needed to merge a cluster — mirrors loadEvents() in scripts/merge-dups.ts. */
 const MERGE_SELECT = {
   id: true,
+  reviewed: true,
   title: true,
   description: true,
   startDate: true,
@@ -65,7 +66,7 @@ export interface MergeClusterResult {
  */
 export async function mergeEventCluster(
   eventIds: string[],
-  opts: { synthesize?: boolean } = {}
+  opts: { synthesize?: boolean } = {},
 ): Promise<MergeClusterResult> {
   const synthesize = opts.synthesize ?? true;
   const uniqueIds = [...new Set(eventIds)];
@@ -88,19 +89,22 @@ export async function mergeEventCluster(
     throw new Error("Fewer than two of these events are still live to merge");
   }
 
-  const survivor = pickSurvivor(cluster);
+  const protectedRows = cluster.filter((e) => rows.find((r) => r.id === e.id)?.reviewed);
+  if (protectedRows.length > 1) throw new Error("Multiple reviewed listings require manual reconciliation");
+  const survivor = protectedRows[0] ?? pickSurvivor(cluster);
   const losers = cluster.filter((e) => e.id !== survivor.id);
   const merged = mergeFields(cluster, survivor);
 
-  const synth = synthesize
-    ? await synthesizeCluster(
-        cluster.map((e) => ({
-          title: e.title,
-          description: e.description,
-          venueName: e.venueName,
-        }))
-      )
-    : null;
+  const synth =
+    synthesize && !protectedRows.length
+      ? await synthesizeCluster(
+          cluster.map((e) => ({
+            title: e.title,
+            description: e.description,
+            venueName: e.venueName,
+          })),
+        )
+      : null;
   const finalTitle = synth?.title ?? merged.fallbackTitle;
   const finalDescription = synth?.description ?? merged.description;
   const titleSource: "llm" | "fallback" = synth ? "llm" : "fallback";
@@ -124,6 +128,14 @@ export async function mergeEventCluster(
       where: { eventId: { in: loserIds } },
       data: { eventId: survivor.id },
     });
+    for (const id of loserIds) {
+      await tx.$executeRaw`UPDATE event_interests i SET "eventId"=${survivor.id} WHERE i."eventId"=${id} AND NOT EXISTS
+        (SELECT 1 FROM event_interests j WHERE j."eventId"=${survivor.id} AND j."sessionId"=i."sessionId")`;
+    }
+    await tx.eventCorrection.updateMany({
+      where: { eventId: { in: loserIds } },
+      data: { eventId: survivor.id },
+    });
     await tx.eventReport.updateMany({
       where: { eventId: { in: loserIds } },
       data: { eventId: survivor.id },
@@ -136,7 +148,7 @@ export async function mergeEventCluster(
       data: {
         title: finalTitle,
         description: finalDescription,
-        endDate: merged.endDate,
+        endDate: merged.endDate && merged.endDate > survivor.startDate ? merged.endDate : null,
         venueName: merged.venueName,
         venueAddress: merged.venueAddress,
         neighborhood: merged.neighborhood,
@@ -154,6 +166,21 @@ export async function mergeEventCluster(
         recurringType: merged.recurringType,
         externalInterest: Math.max(...cluster.map((e) => e.externalInterest)),
         mergeProvenance: provenance,
+        ...(protectedRows.length
+          ? {
+              title: survivor.title,
+              description: survivor.description,
+              venueName: survivor.venueName,
+              venueAddress: survivor.venueAddress,
+              latitude: survivor.latitude,
+              longitude: survivor.longitude,
+              neighborhood: survivor.neighborhood,
+              endDate: survivor.endDate,
+              price: survivor.price,
+              isFree: survivor.isFree,
+              category: survivor.category,
+            }
+          : {}),
       },
     });
 

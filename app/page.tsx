@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { cookies } from "next/headers";
 import { prisma } from "@/lib/prisma";
 import FilterSidebar from "@/components/layout/FilterSidebar";
+import { EventCardGrid } from "@/components/events/EventCard";
 import DateGroup from "@/components/events/DateGroup";
 import FeaturedCarousel from "@/components/events/FeaturedCarousel";
 import TrendingRow from "@/components/events/TrendingRow";
@@ -15,49 +16,15 @@ import type { EventSummary } from "@/lib/types";
 import { NON_MUSIC_CATEGORIES } from "@/lib/types";
 import { addDays } from "date-fns";
 import { sfDayKey, sfDayStart, sfDayEnd, matchesTimeOfDay } from "@/lib/sfDate";
-import {
-  curationInterest,
-  makeFeedComparator,
-  type PreferenceVector,
-} from "@/lib/ranking";
+import { curationInterest, makeFeedComparator, type PreferenceVector } from "@/lib/ranking";
 import { buildSessionPreferences } from "@/lib/preferences";
 import { matchesArtists } from "@/lib/artistMatch";
 import { getEditorUser } from "@/lib/auth";
-import { Prisma } from "@prisma/client";
-
-interface SearchParams {
-  startDate?: string;
-  endDate?: string;
-  category?: string | string[];
-  excludeCategory?: string | string[];
-  neighborhood?: string | string[];
-  source?: string | string[];
-  excludeSource?: string | string[];
-  isFree?: string;
-  search?: string;
-  page?: string;
-  hideMusic?: string;
-  hideRecurring?: string;
-  timeOfDay?: string;
-  forYou?: string;
-  sort?: string;
-}
-
-async function getSpotifyArtists(sid: string): Promise<Set<string> | null> {
-  try {
-    const session = await prisma.spotifySession.findUnique({
-      where: { id: sid },
-      select: { artists: true },
-    });
-    if (!session) return null;
-    return new Set(session.artists);
-  } catch {
-    return null;
-  }
-}
+import { browse, toQuery, getSpotifyArtists, EVENT_CARD_SELECT, type SearchParams } from "@/lib/browse";
+import Link from "next/link";
 
 async function getWeeklyFeaturedEvents(
-  params: Pick<SearchParams, "hideMusic" | "hideRecurring" | "timeOfDay" | "startDate" | "endDate">
+  params: Pick<SearchParams, "hideMusic" | "hideRecurring" | "timeOfDay" | "startDate" | "endDate">,
 ): Promise<EventSummary[]> {
   const now = new Date();
   const todayKey = sfDayKey(now);
@@ -69,10 +36,7 @@ async function getWeeklyFeaturedEvents(
     where: {
       status: "PUBLISHED",
       featured: true,
-      OR: [
-        { endDate: { gte: todayStart } },
-        { endDate: null, startDate: { gte: todayStart } },
-      ],
+      OR: [{ endDate: { gte: todayStart } }, { endDate: null, startDate: { gte: todayStart } }],
       startDate: { gte: queryStart, lte: queryEnd },
       ...(params.hideMusic === "true" && { category: { in: NON_MUSIC_CATEGORIES as any } }),
       ...(params.hideRecurring === "true" && { NOT: { tags: { has: "recurring" } } }),
@@ -88,6 +52,7 @@ async function getWeeklyFeaturedEvents(
       title: true,
       startDate: true,
       endDate: true,
+      allDay: true,
       venueName: true,
       venueAddress: true,
       neighborhood: true,
@@ -144,165 +109,40 @@ const MIN_TRENDING_EVENTS = 3;
 async function getEvents(
   params: SearchParams,
   artistSet: Set<string> | null,
-  preferences: PreferenceVector | null
+  preferences: PreferenceVector | null,
 ): Promise<{
   grouped: Record<string, EventSummary[]>;
   hasMorePerDay: Record<string, boolean>;
   totalPerDay: Record<string, number>;
   total: number;
   trending: EventSummary[];
+  nextDay?: string;
+  earlier: EventSummary[];
 }> {
-  const hasSearch = !!params.search;
-  const forYou = params.forYou === "true" && artistSet !== null && artistSet.size > 0;
   const now = new Date();
   const todayKey = sfDayKey(now);
-  const todayStart = sfDayStart(todayKey);
-  const windowStart = params.startDate
-    ? sfDayStart(params.startDate)
-    : todayStart;
-  const windowEnd = params.endDate
-    ? sfDayEnd(params.endDate)
-    : hasSearch ? null : sfDayEnd(sfDayKey(addDays(now, 30)));
+  const forYou = params.forYou === "true" && !!artistSet?.size;
+  const { matches } = await browse(toQuery(params), artistSet);
+  const days = [...new Set(matches.map((e) => sfDayKey(e.startDate)))];
+  const visible = new Set(days.slice(0, MAX_DAYS));
+  const ids = matches
+    .filter((e) => params.timeOfDay === "tonight" || visible.has(sfDayKey(e.startDate)))
+    .map((e) => e.id);
+  const filteredEvents = await prisma.event.findMany({
+    where: { status: "PUBLISHED", id: { in: ids } },
+    orderBy: [{ startDate: "asc" }, { id: "asc" }],
+    select: EVENT_CARD_SELECT,
+  });
 
-  const categories = params.category
-    ? Array.isArray(params.category)
-      ? params.category
-      : [params.category]
-    : [];
-  const excludedCategories = params.excludeCategory
-    ? Array.isArray(params.excludeCategory)
-      ? params.excludeCategory
-      : [params.excludeCategory]
-    : [];
-  const neighborhoods = params.neighborhood
-    ? Array.isArray(params.neighborhood)
-      ? params.neighborhood
-      : [params.neighborhood]
-    : [];
-  const sources = params.source
-    ? Array.isArray(params.source)
-      ? params.source
-      : [params.source]
-    : [];
-  const excludedSources = params.excludeSource
-    ? Array.isArray(params.excludeSource)
-      ? params.excludeSource
-      : [params.excludeSource]
-    : [];
-
-  const effectiveCategories =
-    params.hideMusic === "true" && categories.length === 0
-      ? NON_MUSIC_CATEGORIES
-      : params.hideMusic === "true"
-      ? categories.filter((c) => !c.startsWith("MUSIC_"))
-      : categories;
-
-  const notEndedCondition: Prisma.EventWhereInput | null = windowStart
-    ? {
-        OR: [
-          { endDate: { gte: todayStart } },
-          { endDate: null, startDate: { gte: todayStart } },
-        ],
-      }
-    : null;
-
-  const searchCondition: Prisma.EventWhereInput | null = params.search
-    ? {
-        OR: [
-          { title: { contains: params.search, mode: "insensitive" } },
-          { description: { contains: params.search, mode: "insensitive" } },
-          { venueName: { contains: params.search, mode: "insensitive" } },
-        ],
-      }
-    : null;
-
-  const where: Prisma.EventWhereInput = {
-    status: "PUBLISHED",
-    AND: [
-      ...(notEndedCondition ? [notEndedCondition] : []),
-      ...(searchCondition ? [searchCondition] : []),
-      ...(params.hideRecurring === "true" ? [{ NOT: { tags: { has: "recurring" } } }] : []),
-      ...(excludedCategories.length > 0 ? [{ NOT: { category: { in: excludedCategories as any } } }] : []),
-      ...(excludedSources.length > 0 ? [{ NOT: { source: { slug: { in: excludedSources } } } }] : []),
-    ],
-    ...(windowStart || windowEnd
-      ? {
-          startDate: {
-            ...(windowStart ? { gte: windowStart } : {}),
-            ...(windowEnd ? { lte: windowEnd } : {}),
-          },
-        }
-      : {}),
-    ...(effectiveCategories.length > 0 && {
-      category: { in: effectiveCategories as any },
-    }),
-    ...(neighborhoods.length > 0 && {
-      neighborhood: { in: neighborhoods },
-    }),
-    ...(sources.length > 0 && {
-      source: { slug: { in: sources } },
-    }),
-    ...(params.isFree === "true" && { isFree: true }),
-  };
-
-  // `timeOfDay` and `forYou` are filtered in memory below, so an exact total
-  // can only come from the SQL COUNT when neither is active. When one is,
-  // we fall back to the post-filter array length.
-  const inMemoryFilterActive = !!params.timeOfDay || forYou;
-
-  const [rawEvents, dbCount] = await Promise.all([
-    prisma.event.findMany({
-      where,
-      // Generous cap: the listing only renders the first MAX_DAYS days, which
-      // are the earliest rows under `startDate asc`, so 2000 never truncates
-      // what's shown. It only bounds the in-memory timeOfDay/forYou pass.
-      take: 2000,
-      orderBy: [{ startDate: "asc" }],
-      select: {
-        id: true,
-        title: true,
-        startDate: true,
-        endDate: true,
-        venueName: true,
-        venueAddress: true,
-        neighborhood: true,
-        category: true,
-        price: true,
-        isFree: true,
-        imageUrl: true,
-        sourceUrl: true,
-        tags: true,
-        performers: true,
-        latitude: true,
-        longitude: true,
-        featured: true,
-        featuredAt: true,
-        featuredBlurb: true,
-        source: { select: { slug: true, name: true } },
-        externalInterest: true,
-        _count: { select: { interests: true } },
-      },
-    }),
-    inMemoryFilterActive
-      ? Promise.resolve(0)
-      : prisma.event.count({ where }),
-  ]);
-
-  const timeFiltered = params.timeOfDay
-    ? rawEvents.filter((e) => matchesTimeOfDay(e.startDate, params.timeOfDay!))
-    : rawEvents;
-
-  // When forYou is active, only keep events matching the user's artists
-  const filteredEvents = forYou
-    ? timeFiltered.filter((e) => matchesArtists(e, artistSet!) !== null)
-    : timeFiltered;
-
+  const earlier: EventSummary[] = [];
   const allGrouped: Record<string, EventSummary[]> = {};
   for (const { _count, externalInterest, ...event } of filteredEvents) {
-    const dk = sfDayKey(event.startDate);
-    if (!allGrouped[dk]) allGrouped[dk] = [];
+    const dk = params.timeOfDay === "tonight" ? todayKey : sfDayKey(event.startDate);
+    const past =
+      dk === todayKey && !event.allDay && !params.timeOfDay && (event.endDate ?? event.startDate) < now;
+    if (!past && !allGrouped[dk]) allGrouped[dk] = [];
     const spotifyArtist = artistSet ? matchesArtists(event, artistSet) : null;
-    allGrouped[dk].push({
+    (past ? earlier : allGrouped[dk]).push({
       ...event,
       startDate: event.startDate.toISOString(),
       endDate: event.endDate?.toISOString() ?? null,
@@ -337,21 +177,14 @@ async function getEvents(
   // the page dedupes against the featured carousel and applies the display cap.
   const weekEnd = sfDayEnd(sfDayKey(addDays(now, TRENDING_WINDOW_DAYS - 1)));
   const trendingScore = (e: EventSummary) =>
-    curationInterest(
-      e.localInterestCount ?? 0,
-      (e.interestCount ?? 0) - (e.localInterestCount ?? 0)
-    );
+    curationInterest(e.localInterestCount ?? 0, (e.interestCount ?? 0) - (e.localInterestCount ?? 0));
   const trending = Object.values(allGrouped)
     .flat()
-    .filter(
-      (e) =>
-        trendingScore(e) >= MIN_TRENDING_INTEREST &&
-        new Date(e.startDate) <= weekEnd
-    )
+    .filter((e) => trendingScore(e) >= MIN_TRENDING_INTEREST && new Date(e.startDate) <= weekEnd)
     .sort(
       (a, b) =>
         trendingScore(b) - trendingScore(a) ||
-        new Date(a.startDate).getTime() - new Date(b.startDate).getTime()
+        new Date(a.startDate).getTime() - new Date(b.startDate).getTime(),
     );
 
   const allDays = Object.keys(allGrouped).sort();
@@ -363,28 +196,16 @@ async function getEvents(
   for (const dk of visibleDays) {
     const all = allGrouped[dk];
     totalPerDay[dk] = all.length;
-    if (dk === todayKey) {
-      grouped[dk] = all;
-      hasMorePerDay[dk] = false;
-    } else {
-      grouped[dk] = all.slice(0, INITIAL_PER_OTHER_DAY);
-      hasMorePerDay[dk] = all.length > INITIAL_PER_OTHER_DAY;
-    }
+    const limit = dk === todayKey ? 24 : INITIAL_PER_OTHER_DAY;
+    grouped[dk] = all.slice(0, limit);
+    hasMorePerDay[dk] = all.length > limit;
   }
-
-  // Accurate window total: the SQL COUNT (uncapped) when no in-memory filter is
-  // active, otherwise the post-filter length. The old code reported the capped
-  // 2000-row array length, so "2000 events found" was shown whenever the window
-  // held more than 2000 events.
-  const total = inMemoryFilterActive ? filteredEvents.length : dbCount;
-  return { grouped, hasMorePerDay, totalPerDay, total, trending };
+  const total = matches.length;
+  const nextDay = params.timeOfDay === "tonight" ? undefined : days[MAX_DAYS];
+  return { grouped, hasMorePerDay, totalPerDay, total, trending, nextDay, earlier };
 }
 
-export default async function Home({
-  searchParams,
-}: {
-  searchParams: Promise<SearchParams>;
-}) {
+export default async function Home({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const params = await searchParams;
 
   // Load Spotify session if present
@@ -408,32 +229,44 @@ export default async function Home({
   const spotifyConnected = spotifyEnabled && artistSet !== null;
   const spotifyArtistCount = artistSet?.size ?? 0;
 
-  const [sources, { grouped, hasMorePerDay, totalPerDay, total, trending }, weeklyFeatured] = await Promise.all([
+  const [
+    sources,
+    { grouped, hasMorePerDay, totalPerDay, total, trending, nextDay, earlier },
+    weeklyFeatured,
+    tonight,
+  ] = await Promise.all([
     getSources(),
-    getEvents(params, artistSet, preferences),
+    getEvents(params, spotifyEnabled ? artistSet : null, preferences),
     getWeeklyFeaturedEvents(params),
+    browse(new URLSearchParams({ timeOfDay: "tonight" })),
   ]);
 
   const days = Object.keys(grouped).sort();
-  const hasEvents = days.length > 0;
+  const hasEvents = days.length > 0 || earlier.length > 0;
   const forYouActive = params.forYou === "true" && spotifyConnected;
 
-  const hasNonTopFilters = !!(
-    params.category || params.neighborhood || params.source ||
-    params.isFree || params.search
-  );
-
   const hasActiveFilters = !!(
-    params.startDate || params.endDate || params.category ||
-    params.neighborhood || params.source || params.isFree ||
-    params.search || params.hideMusic || params.hideRecurring ||
-    params.timeOfDay || params.forYou || params.sort
+    params.startDate ||
+    params.endDate ||
+    params.category ||
+    params.neighborhood ||
+    params.source ||
+    params.isFree ||
+    params.search ||
+    params.hideMusic ||
+    params.hideRecurring ||
+    params.timeOfDay ||
+    params.forYou ||
+    params.sort ||
+    params.unmapped ||
+    params.excludeSource ||
+    params.excludeCategory
   );
 
   // Full-bleed hero on the default browse view; compact heading once the
   // visitor is actively filtering/searching (they came to scan, not to land).
-  const showHero = !hasNonTopFilters;
-  const todayKey = sfDayKey(new Date());
+  const showHero = !hasActiveFilters;
+
   const heroImages = weeklyFeatured
     .map((e) => proxiedImage(e.imageUrl))
     .filter((src): src is string => !!src)
@@ -444,14 +277,16 @@ export default async function Home({
   // on the default browse view, and only when enough events clear the interest
   // floor to make a credible row.
   const featuredIds = new Set(weeklyFeatured.map((e) => e.id));
-  const trendingEvents = trending
-    .filter((e) => !featuredIds.has(e.id))
-    .slice(0, TRENDING_TAKE);
-  const showTrending =
-    !hasNonTopFilters && !forYouActive && trendingEvents.length >= MIN_TRENDING_EVENTS;
+  const trendingEvents = trending.filter((e) => !featuredIds.has(e.id)).slice(0, TRENDING_TAKE);
+  const showTrending = !hasActiveFilters && !forYouActive && trendingEvents.length >= MIN_TRENDING_EVENTS;
 
   return (
     <>
+      <div className="max-w-screen-xl mx-auto px-4 sm:px-6 pt-4">
+        <Suspense>
+          <TimeFilterTabs />
+        </Suspense>
+      </div>
       {showHero && (
         <Hero
           title={forYouActive ? "for you" : "san francisco"}
@@ -463,70 +298,91 @@ export default async function Home({
               : undefined
           }
           total={total}
-          tonightCount={totalPerDay[todayKey] ?? 0}
+          tonightCount={tonight.matches.length}
           images={heroImages}
         />
       )}
 
-    <div className={`max-w-screen-xl mx-auto px-4 sm:px-6 ${showHero ? "pb-6 sm:pb-8" : "py-6 sm:py-8"} flex flex-col lg:flex-row gap-6 lg:gap-8`}>
-      {/* Filter sidebar */}
-      <div className="w-full lg:w-52 lg:shrink-0">
-        <Suspense>
-          <FilterSidebar
-            sources={sources}
-            spotifyEnabled={spotifyEnabled}
-            spotifyConnected={spotifyConnected}
-            spotifyArtistCount={spotifyArtistCount}
-          />
-        </Suspense>
-      </div>
-
-      {/* Main content */}
-      <div className="flex-1 min-w-0">
-        {!showHero && (
-          <div className="mb-8">
-            <h1 className="font-headline font-black text-4xl sm:text-5xl lg:text-6xl text-on-surface lowercase leading-none">
-              san francisco<span className="text-primary">.</span>
-            </h1>
-            <p className="font-body text-on-surface-variant text-sm mt-2">
-              {total > 0
-                ? `${total} event${total !== 1 ? "s" : ""} found`
-                : "No events found — try adjusting your filters"}
-            </p>
-          </div>
-        )}
-
-        {!hasNonTopFilters && weeklyFeatured.length > 0 && !forYouActive && (
-          <div className="mb-6">
-            <h2 className="font-headline font-bold text-xl text-on-surface lowercase mb-3">featured events</h2>
-            <FeaturedCarousel events={weeklyFeatured} />
-          </div>
-        )}
-
-        {showTrending && <TrendingRow events={trendingEvents} />}
-
-        <div className="mb-8">
+      <div
+        className={`max-w-screen-xl mx-auto px-4 sm:px-6 ${showHero ? "pb-6 sm:pb-8" : "py-6 sm:py-8"} flex flex-col lg:flex-row gap-6 lg:gap-8`}
+      >
+        {/* Filter sidebar */}
+        <div className="w-full lg:w-52 lg:shrink-0">
           <Suspense>
-            <TimeFilterTabs />
+            <FilterSidebar
+              sources={sources}
+              spotifyEnabled={spotifyEnabled}
+              spotifyConnected={spotifyConnected}
+              spotifyArtistCount={spotifyArtistCount}
+            />
           </Suspense>
         </div>
 
-        {hasEvents ? (
-          days.map((dayKey) => (
-            <DateGroup
-              key={dayKey}
-              dayKey={dayKey}
-              date={new Date(dayKey + "T12:00:00Z")}
-              events={grouped[dayKey]}
-              initialHasMore={hasMorePerDay[dayKey] ?? false}
-              totalCount={totalPerDay[dayKey]}
-            />
-          ))
-        ) : (
-          <EmptyState />
-        )}
+        {/* Main content */}
+        <div className="flex-1 min-w-0">
+          {!showHero && (
+            <div className="mb-8">
+              <h1 className="font-headline font-black text-4xl sm:text-5xl lg:text-6xl text-on-surface lowercase leading-none">
+                san francisco<span className="text-primary">.</span>
+              </h1>
+              <p className="font-body text-on-surface-variant text-sm mt-2">
+                {total > 0
+                  ? `${total} event${total !== 1 ? "s" : ""} found`
+                  : "No events found — try adjusting your filters"}
+              </p>
+            </div>
+          )}
+
+          {!hasActiveFilters && weeklyFeatured.length > 0 && !forYouActive && (
+            <div className="mb-6">
+              <h2 className="font-headline font-bold text-xl text-on-surface lowercase mb-3">
+                featured events
+              </h2>
+              <FeaturedCarousel events={weeklyFeatured} />
+            </div>
+          )}
+
+          {showTrending && <TrendingRow events={trendingEvents} />}
+
+          {params.unmapped && (
+            <Link href="/" className="underline">
+              Showing listings without pins · Reset
+            </Link>
+          )}
+          {hasEvents ? (
+            days.map((dayKey) => (
+              <DateGroup
+                key={dayKey + toQuery(params).toString()}
+                dayKey={dayKey}
+                date={new Date(dayKey + "T12:00:00Z")}
+                events={grouped[dayKey]}
+                initialHasMore={hasMorePerDay[dayKey] ?? false}
+                totalCount={totalPerDay[dayKey]}
+              />
+            ))
+          ) : (
+            <EmptyState />
+          )}
+          {earlier.length > 0 && (
+            <details className="mb-8">
+              <summary className="cursor-pointer py-4">Earlier starts today ({earlier.length})</summary>
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+                {earlier.map((e) => (
+                  <EventCardGrid key={e.id} event={e} />
+                ))}
+              </div>
+            </details>
+          )}
+          {nextDay && (
+            <Link
+              className="btn-secondary block text-center p-4"
+              href={{ pathname: "/", query: { ...params, startDate: nextDay } }}
+            >
+              More dates from {nextDay} →
+            </Link>
+          )}
+        </div>
       </div>
-    </div>
     </>
   );
 }

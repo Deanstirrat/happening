@@ -1,14 +1,13 @@
+import { geocodeEvent } from "@/lib/geocode";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getEditorUser } from "@/lib/auth";
 
-export async function GET(
-  _req: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-) {
+export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const event = await prisma.event.findUnique({
     where: { id },
+    omit: { qualityOriginal: true, reviewed: true },
     include: { source: { select: { slug: true, name: true, url: true } } },
   });
 
@@ -22,17 +21,27 @@ export async function GET(
 const DATE_FIELDS = new Set(["startDate", "endDate"]);
 const ARRAY_FIELDS = new Set(["tags", "performers"]);
 const PATCHABLE_FIELDS = new Set([
-  "title", "description", "imageUrl",
-  "startDate", "endDate", "allDay",
-  "venueName", "venueAddress", "city", "neighborhood",
-  "category", "price", "isFree",
-  "tags", "performers", "status", "recurringType", "sourceUrl",
+  "title",
+  "description",
+  "imageUrl",
+  "startDate",
+  "endDate",
+  "allDay",
+  "venueName",
+  "venueAddress",
+  "city",
+  "neighborhood",
+  "category",
+  "price",
+  "isFree",
+  "tags",
+  "performers",
+  "status",
+  "recurringType",
+  "sourceUrl",
 ]);
 
-export async function PATCH(
-  req: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-) {
+export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const user = await getEditorUser(req);
   if (!user) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 
@@ -58,14 +67,33 @@ export async function PATCH(
     return NextResponse.json({ error: "No valid fields to update" }, { status: 400 });
   }
 
+  const previous = await prisma.event.findUniqueOrThrow({ where: { id }, include: { source: true } });
+  const start = (data.startDate ?? previous.startDate) as Date;
+  const end = ("endDate" in data ? data.endDate : previous.endDate) as Date | null;
+  if (data.startDate === null || !Number.isFinite(+start) || (end && !(end > start)))
+    return NextResponse.json({ error: "End must be after start" }, { status: 400 });
+  if (
+    ("venueName" in data && data.venueName !== previous.venueName) ||
+    ("venueAddress" in data && data.venueAddress !== previous.venueAddress)
+  ) {
+    const geo = await geocodeEvent(
+      {
+        title: previous.title,
+        sourceUrl: previous.sourceUrl,
+        startDate: start,
+        venueName: String(("venueName" in data ? data.venueName : previous.venueName) ?? ""),
+        venueAddress: String(("venueAddress" in data ? data.venueAddress : previous.venueAddress) ?? ""),
+      },
+      previous.source.slug,
+    );
+    Object.assign(data, geo, { venueId: null, geocoded: geo.latitude != null });
+  }
+  data.reviewed = true;
   const event = await prisma.event.update({ where: { id }, data });
   return NextResponse.json(event);
 }
 
-export async function DELETE(
-  req: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-) {
+export async function DELETE(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const user = await getEditorUser(req);
   if (!user) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 

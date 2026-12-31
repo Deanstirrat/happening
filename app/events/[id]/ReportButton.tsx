@@ -1,5 +1,6 @@
 "use client";
 
+import { formatDatetimeLocalSF, sfDateFromLocal } from "@/lib/sfDate";
 import { Flag, X, Check, Loader2, Pencil } from "lucide-react";
 import { useState } from "react";
 
@@ -10,6 +11,7 @@ export interface EventSnapshot {
   endDate: string | null; // ISO
   allDay: boolean;
   venueName: string | null;
+  venueAddress: string | null;
   price: string | null;
   imageUrl: string | null;
   description: string | null;
@@ -20,27 +22,20 @@ function toDatetimeLocal(iso: string | null): string {
   if (!iso) return "";
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  return formatDatetimeLocalSF(date);
 }
 function datetimeLocalToISO(value: string): string | null {
   if (!value) return null;
-  const d = new Date(value);
+  const [y, m, d0, h, min] = value.split(/[-T:]/).map(Number);
+  const d = sfDateFromLocal(y, m, d0, h, min);
   return Number.isNaN(d.getTime()) ? null : d.toISOString();
 }
 
 const fieldCls =
   "bg-surface-container rounded-lg px-3 py-2 text-sm font-body text-on-surface placeholder:text-on-surface-variant outline-none focus:ring-1 focus:ring-primary";
-const labelCls =
-  "font-body text-[10px] text-on-surface-variant uppercase tracking-wider mb-1";
+const labelCls = "font-body text-[10px] text-on-surface-variant uppercase tracking-wider mb-1";
 
-export default function ReportButton({
-  eventId,
-  event,
-}: {
-  eventId: string;
-  event: EventSnapshot;
-}) {
+export default function ReportButton({ eventId, event }: { eventId: string; event: EventSnapshot }) {
   const [open, setOpen] = useState(false);
   const [comment, setComment] = useState("");
   const [email, setEmail] = useState("");
@@ -53,6 +48,7 @@ export default function ReportButton({
     startDate: toDatetimeLocal(event.startDate),
     endDate: toDatetimeLocal(event.endDate),
     allDay: event.allDay,
+    venueAddress: event.venueAddress ?? "",
     venueName: event.venueName ?? "",
     price: event.price ?? "",
     imageUrl: event.imageUrl ?? "",
@@ -68,11 +64,11 @@ export default function ReportButton({
     if (fix.startDate !== original.startDate) edits.startDate = datetimeLocalToISO(fix.startDate);
     if (fix.endDate !== original.endDate) edits.endDate = datetimeLocalToISO(fix.endDate);
     if (fix.allDay !== original.allDay) edits.allDay = fix.allDay;
+    if (fix.venueAddress !== original.venueAddress) edits.venueAddress = fix.venueAddress;
     if (fix.venueName.trim() !== original.venueName.trim()) edits.venueName = fix.venueName.trim();
     if (fix.price.trim() !== original.price.trim()) edits.price = fix.price.trim();
     if (fix.imageUrl.trim() !== original.imageUrl.trim()) edits.imageUrl = fix.imageUrl.trim();
-    if (fix.description.trim() !== original.description.trim())
-      edits.description = fix.description.trim();
+    if (fix.description.trim() !== original.description.trim()) edits.description = fix.description.trim();
     // Drop keys that became empty-after-trim strings — nothing meaningful to send.
     for (const k of Object.keys(edits)) {
       if (edits[k] === "") delete edits[k];
@@ -121,11 +117,12 @@ export default function ReportButton({
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 p-4 overflow-y-auto">
       <div className="bg-surface rounded-2xl w-full max-w-md p-6 flex flex-col gap-5 my-auto">
         <div className="flex items-center justify-between">
-          <h2 className="font-headline font-bold text-lg text-on-surface lowercase">
-            report an issue
-          </h2>
+          <h2 className="font-headline font-bold text-lg text-on-surface lowercase">report an issue</h2>
           <button
-            onClick={() => { setOpen(false); setStatus("idle"); }}
+            onClick={() => {
+              setOpen(false);
+              setStatus("idle");
+            }}
             className="text-on-surface-variant hover:text-on-surface transition-colors"
           >
             <X size={18} />
@@ -137,7 +134,10 @@ export default function ReportButton({
             <Check size={28} className="text-primary" />
             <p className="font-body text-sm text-on-surface">thanks for the heads up!</p>
             <button
-              onClick={() => { setOpen(false); setStatus("idle"); }}
+              onClick={() => {
+                setOpen(false);
+                setStatus("idle");
+              }}
               className="btn-secondary text-xs px-4 py-2"
             >
               close
@@ -188,7 +188,7 @@ export default function ReportButton({
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <label className="flex flex-col">
-                    <span className={labelCls}>start date / time</span>
+                    <span className={labelCls}>start date / time (Pacific)</span>
                     <input
                       type="datetime-local"
                       value={fix.startDate}
@@ -197,7 +197,7 @@ export default function ReportButton({
                     />
                   </label>
                   <label className="flex flex-col">
-                    <span className={labelCls}>end date / time</span>
+                    <span className={labelCls}>end date / time (Pacific)</span>
                     <input
                       type="datetime-local"
                       value={fix.endDate}
@@ -225,6 +225,14 @@ export default function ReportButton({
                       value={fix.venueName}
                       onChange={(e) => setFixField("venueName", e.target.value)}
                       placeholder="venue name"
+                      className={fieldCls}
+                    />
+                  </label>
+                  <label className="flex flex-col">
+                    <span className={labelCls}>street address</span>
+                    <input
+                      value={fix.venueAddress}
+                      onChange={(e) => setFixField("venueAddress", e.target.value)}
                       className={fieldCls}
                     />
                   </label>
@@ -284,7 +292,10 @@ export default function ReportButton({
             <div className="flex gap-3 justify-end">
               <button
                 type="button"
-                onClick={() => { setOpen(false); setStatus("idle"); }}
+                onClick={() => {
+                  setOpen(false);
+                  setStatus("idle");
+                }}
                 className="btn-secondary text-xs px-4 py-2"
               >
                 cancel

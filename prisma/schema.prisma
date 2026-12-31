@@ -92,6 +92,8 @@ model Event {
   // survivor). The survivor records mergeProvenance: which source(s) contributed.
   mergedIntoId     String?
   mergeProvenance  Json?
+  qualityOriginal  Json?
+  reviewed         Boolean @default(false)
   // Soft delete (issue #103). Admin "delete" sets status → TRASHED and stamps
   // deletedAt instead of removing the row, so a mis-click is recoverable from the
   // trash UI. A periodic purge (scripts/purge-trashed-events.ts) hard-deletes

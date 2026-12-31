@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Heart } from "lucide-react";
 import type { EventSummary } from "@/lib/types";
-import { getSavedEventIds, subscribeSavedEvents } from "@/lib/savedEvents";
+import { setEventSaved, getSavedEventIds, subscribeSavedEvents } from "@/lib/savedEvents";
 import { EventCardGrid } from "./EventCard";
 
 /** end (or start, if open-ended) of an event as a timestamp, for past/upcoming split. */
@@ -29,6 +29,15 @@ export default function SavedEventsList() {
       const res = await fetch(`/api/events?ids=${encodeURIComponent(missing.join(","))}`);
       if (!res.ok) throw new Error();
       const data = await res.json();
+      for (const alias of data.aliases ?? []) {
+        if (
+          data.events.some((e: EventSummary) => e.id === alias.mergedIntoId) &&
+          getSavedEventIds().includes(alias.id)
+        ) {
+          setEventSaved(alias.mergedIntoId, true);
+          setEventSaved(alias.id, false);
+        }
+      }
       setEventsById((prev) => {
         const next = { ...(prev ?? {}) };
         for (const e of data.events as EventSummary[]) next[e.id] = e;
@@ -89,12 +98,12 @@ export default function SavedEventsList() {
   // published event (deleted/unpublished). Split into upcoming vs. past.
   const resolved = savedIds.map((id) => eventsById[id]).filter(Boolean) as EventSummary[];
   const now = Date.now();
-  const upcoming = resolved.filter((e) => eventEnd(e) >= now).sort(
-    (a, b) => new Date(a.startDate).getTime() - new Date(b.startDate).getTime()
-  );
-  const past = resolved.filter((e) => eventEnd(e) < now).sort(
-    (a, b) => new Date(b.startDate).getTime() - new Date(a.startDate).getTime()
-  );
+  const upcoming = resolved
+    .filter((e) => eventEnd(e) >= now)
+    .sort((a, b) => new Date(a.startDate).getTime() - new Date(b.startDate).getTime());
+  const past = resolved
+    .filter((e) => eventEnd(e) < now)
+    .sort((a, b) => new Date(b.startDate).getTime() - new Date(a.startDate).getTime());
 
   return (
     <>
@@ -151,8 +160,8 @@ function Header({ count }: { count: number | null }) {
         {count === null
           ? " "
           : count > 0
-          ? `${count} event${count !== 1 ? "s" : ""} you've hearted`
-          : "events you heart land here"}
+            ? `${count} event${count !== 1 ? "s" : ""} you've hearted`
+            : "events you heart land here"}
       </p>
     </div>
   );
@@ -163,19 +172,13 @@ function EmptySaved() {
     <div className="flex flex-col items-center justify-center py-20 gap-6 text-center">
       <div className="relative">
         <Heart size={72} className="text-primary/15" fill="currentColor" />
-        <Heart
-          size={72}
-          className="absolute inset-0 text-primary/40"
-          strokeWidth={1.25}
-        />
+        <Heart size={72} className="absolute inset-0 text-primary/40" strokeWidth={1.25} />
       </div>
       <div>
-        <h3 className="font-headline font-bold text-xl text-on-surface lowercase">
-          nothing saved yet
-        </h3>
+        <h3 className="font-headline font-bold text-xl text-on-surface lowercase">nothing saved yet</h3>
         <p className="font-body text-sm text-on-surface-variant mt-2 max-w-sm">
-          tap the <span className="text-primary">heart</span> on any event and it&rsquo;ll
-          show up here &mdash; no account needed.
+          tap the <span className="text-primary">heart</span> on any event and it&rsquo;ll show up here
+          &mdash; no account needed.
         </p>
       </div>
       <Link href="/" className="btn-secondary px-5 py-2.5 text-sm">

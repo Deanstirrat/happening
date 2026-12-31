@@ -6,7 +6,12 @@ import { resolveVenueId } from "@/lib/venueLink";
 import { categorizeEvent } from "@/lib/categorize";
 import { sfDayStart, sfDateFromLocal } from "@/lib/sfDate";
 import { decodeHtmlEntities } from "@/lib/decodeEntities";
-import { isVirtualEvent, isBabyOrSeniorLibraryEvent, isCanceledEvent, isSpamEvent } from "@/lib/ingestFilters";
+import {
+  isVirtualEvent,
+  isBabyOrSeniorLibraryEvent,
+  isCanceledEvent,
+  isSpamEvent,
+} from "@/lib/ingestFilters";
 
 const DATE_FORMATS = [
   "yyyy-MM-dd",
@@ -80,7 +85,7 @@ export function parseDate(dateRaw: string, timeRaw?: string | null): Date | null
   for (const fmt of DATE_FORMATS) {
     const attempts = [
       ...(combined ? timeSuffixes.map((t) => [combined, `${fmt} ${t}`] as [string, string]) : []),
-      [dateRaw, fmt] as [string, string],
+      ...(!startTime ? [[dateRaw, fmt] as [string, string]] : []),
     ];
     for (const [str, f] of attempts) {
       const result = tryParse(str, f, currentYear);
@@ -105,6 +110,7 @@ export function parseDate(dateRaw: string, timeRaw?: string | null): Date | null
     }
   }
 
+  if (startTime) return null;
   const native = new Date(dateRaw);
   if (isValid(native)) {
     const diffDays = (native.getTime() - Date.now()) / 86400000;
@@ -182,7 +188,13 @@ export async function createEvent(fields: EventFields): Promise<CreateEventResul
   const description = descriptionRaw != null ? decodeHtmlEntities(descriptionRaw) : descriptionRaw;
 
   // 2. Reject virtual/online-only events and off-vibe baby/senior library programming.
-  const filterEvent = { title, description: description ?? null, venueName: venueName ?? null, sourceUrl: sourceUrl ?? null, tags: tags ?? [] };
+  const filterEvent = {
+    title,
+    description: description ?? null,
+    venueName: venueName ?? null,
+    sourceUrl: sourceUrl ?? null,
+    tags: tags ?? [],
+  };
   if (isSpamEvent(filterEvent)) {
     return { rejected: true, reason: "spam" };
   }
@@ -269,7 +281,7 @@ export async function createEvent(fields: EventFields): Promise<CreateEventResul
       isFree: Boolean(isFree),
       imageUrl: imageUrl || null,
       sourceUrl: resolvedSourceUrl,
-      tags: Array.isArray(tags) ? tags : [],
+      tags: [...(Array.isArray(tags) ? tags : []), ...(noTimeProvided && !allDayField ? ["time-tba"] : [])],
       category,
       geocoded: geo.latitude != null,
       categorized: true,

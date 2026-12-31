@@ -28,7 +28,7 @@ export default function TrendingRow({ events }: TrendingRowProps) {
       </h2>
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
         {events.map((event) => (
-          <EventCardGrid key={event.id} event={event} />
+          <EventCardGrid showDay key={event.id} event={event} />
         ))}
       </div>
     </section>

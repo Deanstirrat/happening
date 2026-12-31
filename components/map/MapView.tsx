@@ -4,11 +4,11 @@ import "leaflet/dist/leaflet.css";
 import { useEffect, useRef, useState } from "react";
 import type { EventSummary } from "@/lib/types";
 import { CATEGORY_COLORS, CATEGORY_LABELS } from "@/lib/types";
-import { formatDateTimeSF } from "@/lib/sfDate";
-import { Heart, Star, Flame } from "lucide-react";
+
+import { Star, Flame } from "lucide-react";
 import { categoryIconComponent, categoryIconSvg, glyphSvg } from "./categoryIcons";
 import Link from "next/link";
-import Image from "next/image";
+import { eventTime } from "@/lib/eventDisplay";
 
 const MIN_MARKER = 30;
 const MAX_MARKER = 58;
@@ -37,13 +37,13 @@ function isTrending(interest: number, maxInterest: number): boolean {
 export default function MapView({ events }: { events: EventSummary[] }) {
   const mapRef = useRef<HTMLDivElement>(null);
   const leafletMapRef = useRef<any>(null);
-  const [selectedEvent, setSelectedEvent] = useState<EventSummary | null>(null);
-  const [stats, setStats] = useState({ neighborhoods: 0 });
-  const [legendOpen, setLegendOpen] = useState(true);
+  const [selection, setSelection] = useState<EventSummary[]>([]);
+  const [locationError, setLocationError] = useState("");
+  const trigger = useRef<HTMLElement | null>(null);
 
-  const activeCategories = Array.from(
-    new Set(events.map((e) => e.category).filter(Boolean))
-  ) as string[];
+  const [legendOpen, setLegendOpen] = useState(false);
+
+  const activeCategories = Array.from(new Set(events.map((e) => e.category).filter(Boolean))) as string[];
 
   const maxInterest = events.reduce((m, e) => Math.max(m, interestOf(e)), 0);
   const placed = events.filter((e) => e.latitude != null && e.longitude != null);
@@ -80,7 +80,7 @@ export default function MapView({ events }: { events: EventSummary[] }) {
 
       // Tap anywhere on the map (not a marker — those clicks don't propagate)
       // to dismiss the selected-event popup.
-      map.on("click", () => setSelectedEvent(null));
+      map.on("click", () => setSelection([]));
 
       // Esri "World Dark Gray Canvas" — keyless dark basemap. CARTO's keyless
       // basemaps now 403 with an "API KEY REQUIRED" watermark tile (#212). Esri
@@ -103,12 +103,7 @@ export default function MapView({ events }: { events: EventSummary[] }) {
       fetch("/sf-neighborhoods.geojson")
         .then((r) => r.json())
         .then((geojson) => {
-          const neighborhoodColors = [
-            "#ff000022",
-            "#e9e5d822",
-            "#ff5a5222",
-            "#b3aea022",
-          ];
+          const neighborhoodColors = ["#ff000022", "#e9e5d822", "#ff5a5222", "#b3aea022"];
           let colorIdx = 0;
           const neighborhoodSet = new Set<string>();
 
@@ -132,8 +127,6 @@ export default function MapView({ events }: { events: EventSummary[] }) {
               }
             },
           }).addTo(map);
-
-          setStats({ neighborhoods: neighborhoodSet.size });
         })
         .catch(() => {}); // GeoJSON optional — map still works without it
 
@@ -142,15 +135,36 @@ export default function MapView({ events }: { events: EventSummary[] }) {
       const flameSvg = glyphSvg(Flame, { size: 11, color: "#ffffff", strokeWidth: 2 });
 
       // Add event markers
-      const eventsWithCoords = events.filter(
-        (e) => e.latitude != null && e.longitude != null
-      );
+      const eventsWithCoords = events.filter((e) => e.latitude != null && e.longitude != null);
       const max = eventsWithCoords.reduce((m, e) => Math.max(m, interestOf(e)), 0);
 
-      eventsWithCoords.forEach((event) => {
-        const color = event.category
-          ? CATEGORY_COLORS[event.category] ?? "#78716c"
-          : FALLBACK_COLOR;
+      const groups = new Map<string, EventSummary[]>();
+      for (const e of eventsWithCoords) {
+        const key = e.latitude + "," + e.longitude;
+        const group = groups.get(key) ?? [];
+        group.push(e);
+        groups.set(key, group);
+      }
+      if (new URLSearchParams(window.location.search).get("locate") === "1") {
+        map.once("locationfound", ({ latlng }) => {
+          L.circleMarker(latlng, { radius: 7, color: "white", fillColor: "#1681ff", fillOpacity: 1 }).addTo(
+            map,
+          );
+        });
+        map.once("locationerror", () => setLocationError("Location unavailable. Pan or search by venue."));
+        map.locate({ setView: true, maxZoom: 15, timeout: 8000 });
+      } else if (
+        groups.size &&
+        !eventsWithCoords.some((e) => map.getBounds().contains([e.latitude!, e.longitude!]))
+      ) {
+        map.fitBounds(
+          eventsWithCoords.map((e) => [e.latitude!, e.longitude!] as [number, number]),
+          { maxZoom: 15 },
+        );
+      }
+      groups.forEach((group) => {
+        const event = group.reduce((a, b) => (interestOf(a) >= interestOf(b) ? a : b));
+        const color = event.category ? (CATEGORY_COLORS[event.category] ?? "#78716c") : FALLBACK_COLOR;
         const interest = interestOf(event);
         const size = markerSize(interest, max);
         const trending = isTrending(interest, max);
@@ -168,7 +182,7 @@ export default function MapView({ events }: { events: EventSummary[] }) {
         const html = `
           <div class="happening-marker" style="width:${size}px;height:${size}px;">
             ${trending ? `<span class="happening-pulse" style="color:${color};"></span>` : ""}
-            <span class="happening-chip" style="width:${size}px;height:${size}px;background:${color};box-shadow:${chipShadow};">${iconSvg}</span>
+            <span class="happening-chip" style="width:${size}px;height:${size}px;background:${color};box-shadow:${chipShadow};">${group.length > 1 ? "<b style='color:white'>" + group.length + "</b>" : iconSvg}</span>
             ${featured ? `<span class="happening-badge happening-badge--feat">${starSvg}</span>` : ""}
             ${trending ? `<span class="happening-badge happening-badge--hot">${flameSvg}</span>` : ""}
           </div>`;
@@ -184,11 +198,25 @@ export default function MapView({ events }: { events: EventSummary[] }) {
         const marker = L.marker([event.latitude!, event.longitude!], {
           icon,
           riseOnHover: true,
-          zIndexOffset:
-            Math.min(interest, 800) + (featured ? 1000 : 0) + (trending ? 400 : 0),
+          zIndexOffset: Math.min(interest, 800) + (featured ? 1000 : 0) + (trending ? 400 : 0),
         });
-        marker.on("click", () => setSelectedEvent(event));
         marker.addTo(map);
+        const element = marker.getElement();
+        element?.setAttribute(
+          "aria-label",
+          (event.venueName || event.title) + ", " + group.length + " events, " + eventTime(group[0], true),
+        );
+        const open = () => {
+          trigger.current = element ?? null;
+          setSelection(group);
+        };
+        marker.on("click", open);
+        element?.addEventListener("keydown", (e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            open();
+          }
+        });
       });
 
       leafletMapRef.current = map;
@@ -202,15 +230,16 @@ export default function MapView({ events }: { events: EventSummary[] }) {
 
     return () => {
       cancelled = true;
+      leafletMapRef.current?.stopLocate();
       leafletMapRef.current?.remove();
       leafletMapRef.current = null;
     };
   }, [events]);
 
-  const eventsWithCoords = events.filter((e) => e.latitude != null);
-  const neighborhoodCount = new Set(events.map((e) => e.neighborhood).filter(Boolean)).size;
-  const selectedInterest = selectedEvent ? interestOf(selectedEvent) : 0;
-
+  function close() {
+    setSelection([]);
+    trigger.current?.focus();
+  }
   return (
     <div className="relative w-full h-full">
       {/* Map */}
@@ -220,6 +249,7 @@ export default function MapView({ events }: { events: EventSummary[] }) {
       {activeCategories.length > 0 && (
         <div className="absolute top-4 left-4 z-[1000] glass rounded-lg overflow-hidden">
           <button
+            aria-expanded={legendOpen}
             onClick={() => setLegendOpen((o) => !o)}
             className="w-full flex items-center justify-between px-3 py-2 text-xs font-body font-semibold text-on-surface-variant uppercase tracking-wider hover:text-on-surface transition-colors"
           >
@@ -256,9 +286,7 @@ export default function MapView({ events }: { events: EventSummary[] }) {
                       >
                         <Star size={11} color="#1a1300" fill="#1a1300" strokeWidth={1.5} />
                       </span>
-                      <span className="text-xs font-body text-on-surface whitespace-nowrap">
-                        Featured
-                      </span>
+                      <span className="text-xs font-body text-on-surface whitespace-nowrap">Featured</span>
                     </div>
                   )}
                   {hasTrending && (
@@ -292,91 +320,44 @@ export default function MapView({ events }: { events: EventSummary[] }) {
         </div>
       )}
 
-      {/* Selected event popup */}
-      {selectedEvent && (
-        <div className="absolute top-4 right-4 z-[1000] w-72 bg-surface-container rounded-lg overflow-hidden shadow-2xl">
-          {selectedEvent.imageUrl && (
-            <div className="relative aspect-video">
-              <Image
-                src={selectedEvent.imageUrl}
-                alt={selectedEvent.title}
-                fill
-                className="object-cover"
-                sizes="288px"
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-black/60 to-transparent" />
-            </div>
-          )}
-          <div className="p-4">
-            <h3 className="font-body font-semibold text-sm text-on-surface line-clamp-2 mb-1">
-              {selectedEvent.title}
-            </h3>
-            <p className="text-on-surface-variant text-xs font-body mb-2">
-              {formatDateTimeSF(new Date(selectedEvent.startDate))}
-              {selectedEvent.venueName ? ` · ${selectedEvent.venueName}` : ""}
-            </p>
-            {(selectedEvent.featured || selectedInterest > 0) && (
-              <div className="flex items-center gap-2 mb-3 flex-wrap">
-                {selectedEvent.featured && (
-                  <span
-                    className="inline-flex items-center gap-1 text-[0.65rem] font-body font-semibold px-2 py-0.5 rounded-full"
-                    style={{ background: "#f5c451", color: "#1a1300" }}
-                  >
-                    <Star size={10} fill="#1a1300" strokeWidth={1.5} /> Featured
-                  </span>
-                )}
-                {selectedInterest > 0 && (
-                  <span className="inline-flex items-center gap-1 text-[0.65rem] font-body text-on-surface-variant">
-                    <Heart size={11} className="text-primary" fill="currentColor" />
-                    {selectedInterest} interested
-                  </span>
-                )}
-              </div>
-            )}
-            <div className="flex items-center justify-between">
-              <span className="font-body font-semibold text-sm text-on-surface">
-                {selectedEvent.isFree ? "Free" : selectedEvent.price ?? ""}
-              </span>
-              <Link
-                href={`/events/${selectedEvent.id}`}
-                className="btn-primary text-xs px-4 py-2"
-              >
-                View
-              </Link>
-            </div>
-          </div>
-          <button
-            onClick={() => setSelectedEvent(null)}
-            className="absolute top-2 right-2 w-6 h-6 rounded-full bg-black/40 text-white text-xs flex items-center justify-center hover:bg-black/60 transition-colors"
-          >
-            ×
-          </button>
-        </div>
+      {locationError && (
+        <p role="status" className="absolute bottom-12 left-3 z-[1000] bg-black p-2">
+          {locationError}
+        </p>
       )}
-
-      {/* Bottom stats bar */}
-      <div className="absolute bottom-0 left-0 right-0 z-[1000] glass px-6 py-3 flex items-center gap-8 text-xs font-body">
-        <div>
-          <span className="text-on-surface-variant uppercase tracking-wider text-[0.6rem]">
-            Current View
-          </span>
-          <p className="text-on-surface font-medium">San Francisco, CA</p>
-        </div>
-        <div>
-          <span className="text-on-surface-variant uppercase tracking-wider text-[0.6rem]">
-            Events
-          </span>
-          <p className="text-on-surface font-medium">{eventsWithCoords.length}</p>
-        </div>
-        <div>
-          <span className="text-on-surface-variant uppercase tracking-wider text-[0.6rem]">
-            Neighborhoods
-          </span>
-          <p className="text-on-surface font-medium">
-            {neighborhoodCount || stats.neighborhoods}
-          </p>
-        </div>
-      </div>
+      {selection.length > 0 && (
+        <section
+          aria-label="Events at this pin"
+          onKeyDown={(e) => {
+            if (e.key === "Escape") close();
+          }}
+          className="absolute bottom-10 inset-x-2 sm:left-auto sm:right-4 sm:w-80 z-[1001] rounded-2xl bg-surface-container shadow-xl overflow-y-auto max-h-[55%]"
+        >
+          <div className="flex items-center justify-between sticky top-0 bg-surface-container px-4 py-2">
+            <strong>
+              {selection.length} {selection.length === 1 ? "event" : "events"} here
+            </strong>
+            <button autoFocus onClick={close} className="p-2 underline">
+              Close
+            </button>
+          </div>
+          {selection.map((e) => (
+            <Link
+              key={e.id}
+              href={"/events/" + e.id}
+              className="block px-4 py-3 border-t border-white/10 hover:bg-white/10"
+            >
+              <small>
+                {eventTime(e, true)} {e.isFree ? " · Free" : ""}
+              </small>
+              <strong className="block">{e.title}</strong>
+              <small>
+                {e.venueName} {e.venueAddress}
+              </small>
+            </Link>
+          ))}
+        </section>
+      )}
     </div>
   );
 }

@@ -1,12 +1,10 @@
+import { detectNeighborhood } from "@/lib/neighborhoods";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getAdminUser } from "@/lib/auth";
 import { logAdminAction } from "@/lib/adminAudit";
 
-export async function PATCH(
-  req: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-) {
+export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const admin = await getAdminUser(req);
   if (!admin) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -34,9 +32,37 @@ export async function PATCH(
     recurringType,
   } = body;
 
+  if (startDate !== undefined || endDate !== undefined) {
+    const current = await prisma.event.findUniqueOrThrow({
+      where: { id },
+      select: { startDate: true, endDate: true },
+    });
+    const start = startDate === undefined ? current.startDate : new Date(startDate);
+    const end = endDate === undefined ? current.endDate : endDate ? new Date(endDate) : null;
+    if (!Number.isFinite(+start) || (end && !(end > start)))
+      return NextResponse.json(
+        { error: "End must be after start. Include the next day for overnight events." },
+        { status: 400 },
+      );
+  }
+  const { latitude, longitude } = body;
+  const pin = latitude !== undefined || longitude !== undefined;
+  if (
+    pin &&
+    !(latitude === null && longitude === null) &&
+    !(
+      Number.isFinite(latitude) &&
+      Number.isFinite(longitude) &&
+      Math.abs(latitude) <= 90 &&
+      Math.abs(longitude) <= 180
+    )
+  ) {
+    return NextResponse.json({ error: "Provide both coordinates or clear both." }, { status: 400 });
+  }
   await prisma.event.update({
     where: { id },
     data: {
+      reviewed: true,
       ...(title !== undefined && { title }),
       ...(description !== undefined && { description }),
       ...(startDate !== undefined && { startDate: new Date(startDate) }),
@@ -45,6 +71,13 @@ export async function PATCH(
       ...(venueName !== undefined && { venueName }),
       ...(venueAddress !== undefined && { venueAddress }),
       ...(neighborhood !== undefined && { neighborhood }),
+      ...(pin && {
+        latitude,
+        longitude,
+        geocoded: latitude != null,
+        neighborhood:
+          latitude == null ? neighborhood : (detectNeighborhood(latitude, longitude) ?? neighborhood),
+      }),
       ...(category !== undefined && { category }),
       ...(price !== undefined && { price }),
       ...(isFree !== undefined && { isFree }),
@@ -69,10 +102,7 @@ export async function PATCH(
   return NextResponse.json({ ok: true });
 }
 
-export async function DELETE(
-  req: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-) {
+export async function DELETE(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const admin = await getAdminUser(req);
   if (!admin) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });

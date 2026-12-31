@@ -1,3 +1,4 @@
+import { genericPin, streetMatch, cleanAddress } from "./verifiedLocations";
 import pThrottle from "p-throttle";
 import type { ScrapedEvent } from "./types";
 import { detectNeighborhood } from "./neighborhoods";
@@ -14,25 +15,28 @@ const CONTACT_EMAIL = process.env.GEOCODE_CONTACT_EMAIL ?? "hello@happening.app"
 const USER_AGENT = `happening-sf/1.0 (${CONTACT_EMAIL})`;
 
 // Nominatim ToS: max 1 request/second
-const throttledFetch = pThrottle({ limit: 1, interval: 1100 })(
-  async (url: string) => {
-    const res = await fetch(url, {
-      headers: { "User-Agent": USER_AGENT },
-    });
-    return res.json();
-  }
-);
+const throttledFetch = pThrottle({ limit: 1, interval: 1100 })(async (url: string) => {
+  const res = await fetch(url, {
+    headers: { "User-Agent": USER_AGENT },
+  });
+  return res.json();
+});
 
-export async function geocodeEvent(
-  event: ScrapedEvent,
-  sourceSlug?: string
-): Promise<GeoResult> {
+export async function geocodeEvent(event: ScrapedEvent, sourceSlug?: string): Promise<GeoResult> {
+  const empty = { latitude: null, longitude: null, neighborhood: null };
+  if (/^(private location|to be announced|tba|online)\b/i.test(event.venueName ?? "")) return empty;
+  const match = streetMatch(event.venueName, event.venueAddress);
+  if (match) {
+    const [, latitude, longitude] = match;
+    return { latitude, longitude, neighborhood: detectNeighborhood(latitude, longitude) };
+  }
   // If scraper already provided coordinates (Eventbrite, Meetup, RA), use them —
   // unless they're a known placeholder (e.g. RA's rounded 38,-122 fallback), in
   // which case fall through to geocode from the venue name/address instead.
   if (
     event.latitude != null &&
     event.longitude != null &&
+    !genericPin(Number(event.latitude), Number(event.longitude)) &&
     !isPlaceholderCoord(Number(event.latitude), Number(event.longitude))
   ) {
     const latitude = Number(event.latitude);
@@ -71,7 +75,7 @@ export async function geocodeEvent(
   // intact, and the viewbox stops a bare name ("Yoshi's", "Fox Theater") from
   // matching Phoenix or LA. The service-area filter (lib/geo.ts, 30 km) makes the
   // final keep/drop decision after a coordinate lands.
-  const address = event.venueAddress?.trim() || null;
+  const address = cleanAddress(event.venueAddress) || null;
   const hasStreetNumber = address != null && /^\s*\d+\s+\S/.test(address);
 
   // Bay Area bounding box (lon_min, lat_max, lon_max, lat_min). Covers SF + the
@@ -129,6 +133,7 @@ export async function geocodeEvent(
       const latitude = parseFloat(lat);
       const longitude = parseFloat(lon);
 
+      if (genericPin(latitude, longitude) || !Number.isFinite(latitude + longitude)) continue;
       return {
         latitude,
         longitude,

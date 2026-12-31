@@ -1,5 +1,6 @@
 "use client";
 
+import Review, { type Preview } from "./Review";
 import { useState, useRef } from "react";
 import { Upload, Link, Sparkles, CheckCircle, AlertCircle, Loader } from "lucide-react";
 import type { ExtractedEvent } from "@/lib/extract";
@@ -39,6 +40,7 @@ const EMPTY: FormState = {
 export default function SubmitForm() {
   const [tab, setTab] = useState<Tab>("flyer");
   const [form, setForm] = useState<FormState>(EMPTY);
+  const [preview, setPreview] = useState<Preview | null>(null);
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [imagePreview, setImagePreview] = useState<string | null>(null);
   const [caption, setCaption] = useState("");
@@ -46,7 +48,11 @@ export default function SubmitForm() {
   const [extracting, setExtracting] = useState(false);
   const [extracted, setExtracted] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [result, setResult] = useState<{ type: "success" | "duplicate" | "error"; message: string; eventId?: string } | null>(null);
+  const [result, setResult] = useState<{
+    type: "success" | "duplicate" | "error";
+    message: string;
+    eventId?: string;
+  } | null>(null);
   const [extractError, setExtractError] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -121,6 +127,7 @@ export default function SubmitForm() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           ...form,
+          previewOnly: !preview,
           tags: form.tags
             .split(",")
             .map((t) => t.trim())
@@ -130,10 +137,17 @@ export default function SubmitForm() {
       const data = await res.json();
       if (!res.ok) {
         setResult({ type: "error", message: data.error ?? "Submission failed" });
+      } else if (!preview) {
+        setPreview(data);
       } else if (data.duplicate) {
-        setResult({ type: "duplicate", message: "This event is already in the system.", eventId: data.eventId });
+        setResult({
+          type: "duplicate",
+          message: "This event is already in the system.",
+          eventId: data.eventId,
+        });
       } else {
-        setResult({ type: "success", message: "Thanks! Your submission is under review and will appear soon.", eventId: data.eventId });
+        setResult({ type: "success", message: "Thanks! Your event was submitted.", eventId: data.eventId });
+        setPreview(null);
         setForm(EMPTY);
         setImageFile(null);
         setImagePreview(null);
@@ -151,14 +165,18 @@ export default function SubmitForm() {
   const canExtract = tab === "flyer" ? !!imageFile : !!caption.trim();
 
   return (
-    <form onSubmit={handleSubmit} className="flex flex-col gap-6">
+    <form onChange={() => setPreview(null)} onSubmit={handleSubmit} className="flex flex-col gap-6">
       {/* Tabs */}
       <div className="flex gap-1 bg-surface-container-low p-1 rounded-full w-fit">
         {(["flyer", "instagram"] as Tab[]).map((t) => (
           <button
             key={t}
             type="button"
-            onClick={() => { setTab(t); setExtracted(false); setExtractError(null); }}
+            onClick={() => {
+              setTab(t);
+              setExtracted(false);
+              setExtractError(null);
+            }}
             className={`font-body text-xs font-semibold uppercase tracking-widest px-4 py-1.5 rounded-full transition-colors ${
               tab === t
                 ? "bg-surface-container text-on-surface"
@@ -264,11 +282,7 @@ export default function SubmitForm() {
           disabled={!canExtract || extracting}
           className="flex items-center gap-2 font-body text-sm font-semibold px-5 py-2 rounded-full bg-surface-container text-on-surface hover:bg-surface-container-high transition-colors disabled:opacity-40"
         >
-          {extracting ? (
-            <Loader size={14} className="animate-spin" />
-          ) : (
-            <Sparkles size={14} />
-          )}
+          {extracting ? <Loader size={14} className="animate-spin" /> : <Sparkles size={14} />}
           {extracting ? "Extracting..." : "Extract Details with AI"}
         </button>
         {extracted && (
@@ -430,8 +444,8 @@ export default function SubmitForm() {
             result.type === "success"
               ? "bg-[#4ade80]/10 text-[#4ade80]"
               : result.type === "duplicate"
-              ? "bg-[#f59e0b]/10 text-[#f59e0b]"
-              : "bg-[#ef4444]/10 text-[#ef4444]"
+                ? "bg-[#f59e0b]/10 text-[#f59e0b]"
+                : "bg-[#ef4444]/10 text-[#ef4444]"
           }`}
         >
           {result.type === "success" ? (
@@ -443,13 +457,37 @@ export default function SubmitForm() {
         </div>
       )}
 
-      {/* Submit button */}
+      <div className="flex gap-3 flex-wrap text-sm">
+        <button
+          type="button"
+          className="chip"
+          onClick={() => {
+            setForm({ ...form, timeRaw: "" });
+            setPreview(null);
+          }}
+        >
+          Time unknown
+        </button>
+        <button
+          type="button"
+          className="chip"
+          onClick={() => {
+            setForm({ ...form, venueName: "Private location", venueAddress: "" });
+            setPreview(null);
+          }}
+        >
+          Private location
+        </button>
+      </div>
+      {preview && (
+        <Review preview={preview} title={form.title} venue={form.venueName} address={form.venueAddress} />
+      )}
       <button
         type="submit"
         disabled={submitting || result?.type === "success"}
         className="font-body text-sm font-semibold px-6 py-3 rounded-full bg-on-surface text-surface hover:opacity-90 transition-opacity disabled:opacity-40 self-start"
       >
-        {submitting ? "Submitting..." : "Submit Event"}
+        {submitting ? "Checking..." : preview ? "Confirm and submit" : "Review event"}
       </button>
 
       <style jsx>{`

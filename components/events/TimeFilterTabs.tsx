@@ -4,7 +4,13 @@ import { useRouter, useSearchParams, usePathname } from "next/navigation";
 import { Music, Repeat, Clock } from "lucide-react";
 
 const WEEKDAY_SHORT: Record<string, number> = {
-  Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6,
+  Sun: 0,
+  Mon: 1,
+  Tue: 2,
+  Wed: 3,
+  Thu: 4,
+  Fri: 5,
+  Sat: 6,
 };
 
 function toSFDateKey(date: Date): string {
@@ -46,11 +52,15 @@ export default function TimeFilterTabs() {
   const hideRecurring = searchParams.get("hideRecurring") === "true";
   const sortByTime = searchParams.get("sort") === "time";
 
-  const isTonightActive = currentStart === todayKey && currentEnd === todayKey;
+  const tomorrow = addDaysToKey(todayKey, 1);
+  const isTonightActive =
+    searchParams.get("timeOfDay") === "tonight" && currentStart === todayKey && currentEnd === todayKey;
   const isWeekendActive = currentStart === satKey && currentEnd === sunKey;
 
   function navigate(start: string, end: string, isActive: boolean) {
     const params = new URLSearchParams(searchParams.toString());
+    if (isTonightActive) params.delete("timeOfDay");
+    if (!isActive && start === todayKey && end === todayKey) params.set("timeOfDay", "tonight");
     if (isActive) {
       params.delete("startDate");
       params.delete("endDate");
@@ -100,6 +110,29 @@ export default function TimeFilterTabs() {
         className={`chip text-[0.7rem] uppercase tracking-wider font-semibold${isTonightActive ? " active" : ""}`}
       >
         Tonight
+      </button>
+      <button
+        className={"chip text-xs " + (currentStart === tomorrow && currentEnd === tomorrow ? "active" : "")}
+        onClick={() => navigate(tomorrow, tomorrow, currentStart === tomorrow && currentEnd === tomorrow)}
+      >
+        Tomorrow
+      </button>
+      <button
+        className={"chip text-xs " + (searchParams.get("isFree") === "true" ? "active" : "")}
+        onClick={() => {
+          const p = new URLSearchParams(searchParams.toString());
+          if (p.get("isFree") === "true") p.delete("isFree");
+          else p.set("isFree", "true");
+          router.push(pathname + "?" + p);
+        }}
+      >
+        Free
+      </button>
+      <button
+        className="chip text-xs"
+        onClick={() => router.push("/map?" + new URLSearchParams([...searchParams, ["locate", "1"]]))}
+      >
+        Near me
       </button>
       <button
         onClick={() => navigate(satKey, sunKey, isWeekendActive)}

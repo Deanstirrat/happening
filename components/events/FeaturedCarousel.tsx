@@ -15,15 +15,18 @@ export default function FeaturedCarousel({ events }: FeaturedCarouselProps) {
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const touchStartX = useRef<number | null>(null);
 
-  const goTo = useCallback((i: number) => {
-    setIndex(((i % events.length) + events.length) % events.length);
-  }, [events.length]);
+  const goTo = useCallback(
+    (i: number) => {
+      setIndex(((i % events.length) + events.length) % events.length);
+    },
+    [events.length],
+  );
 
   const next = useCallback(() => goTo(index + 1), [goTo, index]);
   const prev = useCallback(() => goTo(index - 1), [goTo, index]);
 
   useEffect(() => {
-    if (paused || events.length <= 1) return;
+    if (paused || window.matchMedia("(prefers-reduced-motion: reduce)").matches || events.length <= 1) return;
     timerRef.current = setTimeout(next, 5000);
     return () => {
       if (timerRef.current) clearTimeout(timerRef.current);
@@ -51,6 +54,8 @@ export default function FeaturedCarousel({ events }: FeaturedCarouselProps) {
     <section>
       <div
         className="overflow-hidden relative"
+        onFocus={() => setPaused(true)}
+        onBlur={() => setPaused(false)}
         onMouseEnter={() => setPaused(true)}
         onMouseLeave={() => setPaused(false)}
         onTouchStart={handleTouchStart}
@@ -64,8 +69,8 @@ export default function FeaturedCarousel({ events }: FeaturedCarouselProps) {
             transitionTimingFunction: "var(--ease-out-expo)",
           }}
         >
-          {events.map((event) => (
-            <div key={event.id} className="w-full shrink-0">
+          {events.map((event, i) => (
+            <div inert={i !== index} key={event.id} className="w-full shrink-0">
               <FeaturedTracker eventId={event.id}>
                 <EventCard event={event} featured />
               </FeaturedTracker>
@@ -83,9 +88,15 @@ export default function FeaturedCarousel({ events }: FeaturedCarouselProps) {
               style={{ background: "linear-gradient(to right, rgba(0,0,0,0.35) 0%, transparent 100%)" }}
             >
               <svg
-                width="28" height="28" viewBox="0 0 24 24" fill="none"
+                width="28"
+                height="28"
+                viewBox="0 0 24 24"
+                fill="none"
                 className="text-white drop-shadow-lg group-hover:scale-110 transition-transform duration-200"
-                stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
               >
                 <polyline points="15 18 9 12 15 6" />
               </svg>
@@ -97,9 +108,15 @@ export default function FeaturedCarousel({ events }: FeaturedCarouselProps) {
               style={{ background: "linear-gradient(to left, rgba(0,0,0,0.35) 0%, transparent 100%)" }}
             >
               <svg
-                width="28" height="28" viewBox="0 0 24 24" fill="none"
+                width="28"
+                height="28"
+                viewBox="0 0 24 24"
+                fill="none"
                 className="text-white drop-shadow-lg group-hover:scale-110 transition-transform duration-200"
-                stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
               >
                 <polyline points="9 18 15 12 9 6" />
               </svg>

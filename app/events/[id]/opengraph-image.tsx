@@ -29,6 +29,7 @@ export default async function Image({ params }: { params: Promise<{ id: string }
   const event = await prisma.event.findUnique({
     where: { id },
     select: {
+      mergedIntoId: true,
       title: true,
       startDate: true,
       allDay: true,
@@ -38,6 +39,10 @@ export default async function Image({ params }: { params: Promise<{ id: string }
       category: true,
     },
   });
+
+  if (event?.mergedIntoId) {
+    return Response.redirect(new URL(`/events/${event.mergedIntoId}/opengraph-image`, process.env.NEXT_PUBLIC_SITE_URL || "https://happeningsf.now"), 308);
+  }
 
   const title = truncate((event?.title ?? "happening").toLowerCase(), 90);
   const dateLine = event
@@ -67,7 +72,7 @@ export default async function Image({ params }: { params: Promise<{ id: string }
   const headlineFont = grotesk ? "Space Grotesk" : "sans-serif";
   const bodyFont = jakarta ? "Plus Jakarta Sans" : "sans-serif";
 
-  return new ImageResponse(
+  const card = new ImageResponse(
     (
       <div
         style={{
@@ -112,7 +117,7 @@ export default async function Image({ params }: { params: Promise<{ id: string }
                 color: accent,
               }}
             >
-              ●
+              <div style={{ width: 100, height: 100, borderRadius: 50, background: accent }} />
             </div>
           )}
         </div>
@@ -203,6 +208,21 @@ export default async function Image({ params }: { params: Promise<{ id: string }
         />
       </div>
     ),
-    { ...size, fonts },
+    { ...size, fonts: fonts.length ? fonts : undefined },
   );
+
+  // Rendering is streamed. Catch malformed flyers or fonts before sending headers.
+  try {
+    return new Response(await card.arrayBuffer(), { headers: card.headers });
+  } catch {
+    return new ImageResponse(
+      <div style={{ display: "flex", flexDirection: "column", justifyContent: "center", width: "100%", height: "100%", background: BG, color: CREAM, padding: 70 }}>
+        <div style={{ fontSize: 32, color: MUTED }}>happening</div>
+        <div style={{ fontSize: 56, marginTop: 36 }}>{title}</div>
+        <div style={{ fontSize: 36, marginTop: 36 }}>{dateLine}</div>
+        <div style={{ fontSize: 32, marginTop: 12 }}>{venueLine}</div>
+      </div>,
+      size,
+    );
+  }
 }

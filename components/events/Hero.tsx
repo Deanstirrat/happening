@@ -27,10 +27,10 @@ function sfDateLine(): string {
  */
 export default function Hero({ title, subtitle, total, tonightCount, images }: HeroProps) {
   return (
-    <section className="relative -mt-px min-h-[17rem] h-[32vh] max-h-[23rem] flex items-center">
+    <section className="relative -mt-px min-h-[10rem] sm:min-h-[17rem] sm:h-[32vh] max-h-[23rem] flex items-center">
       <HeroBackdrop images={images} />
 
-      <div className="relative w-full max-w-screen-xl mx-auto px-4 sm:px-6 py-8">
+      <div className="relative w-full max-w-screen-xl mx-auto px-4 sm:px-6 py-4 sm:py-8">
         <p
           className="hero-enter flex items-center gap-2 font-label text-[0.7rem] sm:text-xs font-semibold uppercase tracking-[0.25em] text-on-surface-variant mb-3"
           style={{ "--d": "80ms" } as React.CSSProperties}
@@ -59,9 +59,7 @@ export default function Hero({ title, subtitle, total, tonightCount, images }: H
           ) : (
             <>
               <span>
-                <strong className="text-on-surface font-bold tabular-nums">
-                  {total.toLocaleString()}
-                </strong>{" "}
+                <strong className="text-on-surface font-bold tabular-nums">{total.toLocaleString()}</strong>{" "}
                 upcoming event{total !== 1 ? "s" : ""}
               </span>
               {tonightCount > 0 && (

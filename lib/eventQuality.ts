@@ -46,3 +46,17 @@ export function qualityIssues(e: RecordToCheck, now = new Date()) {
     issues.push("Venue conflict");
   return issues;
 }
+
+export function blurbMatchesDate(blurb: string, date: Date) {
+  const day = sfDayKey(date).slice(5);
+  if (/new year[’']?s eve|\bnye\b/i.test(blurb)) return day === "12-31";
+  if (/new year[’']?s day/i.test(blurb)) return day === "01-01";
+  const weekday = blurb.match(
+    /\b(?:this|on) (monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/i,
+  )?.[1];
+  return (
+    !weekday ||
+    weekday.toLowerCase() ===
+      date.toLocaleDateString("en-US", { timeZone: "America/Los_Angeles", weekday: "long" }).toLowerCase()
+  );
+}

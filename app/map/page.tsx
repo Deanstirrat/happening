@@ -73,7 +73,7 @@ export default async function MapPage({ searchParams }: { searchParams: Promise<
       {/* Filter sidebar */}
       <div className="relative w-full lg:w-52 lg:shrink-0 bg-surface-container-low overflow-y-auto py-4 lg:py-6 px-4 max-h-[75vh] lg:max-h-none z-10">
         <Suspense>
-          <FilterSidebar sources={sources} />
+          <FilterSidebar key={p.toString()} sources={sources} />
         </Suspense>
       </div>
 
@@ -90,7 +90,7 @@ export default async function MapPage({ searchParams }: { searchParams: Promise<
           )}
         </div>
         <div className="h-[calc(100%-3rem)]">
-          <MapViewWrapper events={events} />
+          <MapViewWrapper key={toQuery(params).toString()} events={events} />
         </div>
       </div>
     </div>

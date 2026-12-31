@@ -1,3 +1,4 @@
+import { blurbMatchesDate } from "./eventQuality";
 /**
  * Shared per-event enrichment for *featured* events.
  *
@@ -103,7 +104,7 @@ async function generateCleanTitle(
   currentTitle: string,
   ogTitle: string | null,
   venueName: string | null,
-  pageText: string
+  pageText: string,
 ): Promise<string | null> {
   if (!process.env.ANTHROPIC_API_KEY) return null;
   try {
@@ -315,7 +316,7 @@ Reply with ONLY the page URLs, one per line (max 3). Do NOT include search-resul
           },
         ],
       },
-      { timeout: 45_000 }
+      { timeout: 45_000 },
     );
 
     const text = msg.content
@@ -513,7 +514,7 @@ export async function enrichEvent(event: EnrichEventRow): Promise<EnrichResult> 
   //     tell (the "actually" twist, backhanded comparisons) so bad ones self-heal
   //     on the next pass. Uses the freshest title/description from this pass.
   const existingBlurb = event.featuredBlurb?.trim() ?? "";
-  if (!existingBlurb || blurbHasAiTell(existingBlurb)) {
+  if (!existingBlurb || blurbHasAiTell(existingBlurb) || !blurbMatchesDate(existingBlurb, event.startDate)) {
     const blurb = await generateFeaturedBlurb({
       title: updates.title ?? event.title,
       description: updates.description ?? event.description,
@@ -521,7 +522,7 @@ export async function enrichEvent(event: EnrichEventRow): Promise<EnrichResult> 
       category: event.category,
       startDate: event.startDate,
     });
-    if (blurb) {
+    if (blurb && blurbMatchesDate(blurb, event.startDate)) {
       updates.featuredBlurb = blurb;
       result.blurbAdded = true;
     }

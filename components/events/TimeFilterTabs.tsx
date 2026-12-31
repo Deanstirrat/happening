@@ -104,7 +104,7 @@ export default function TimeFilterTabs() {
   }
 
   return (
-    <div className="flex gap-2 flex-wrap">
+    <div className="flex gap-2 flex-wrap [&_button]:min-h-8 [&_button]:uppercase [&_button]:font-semibold [&_button]:text-xs">
       <button
         onClick={() => navigate(todayKey, todayKey, isTonightActive)}
         className={`chip text-[0.7rem] uppercase tracking-wider font-semibold${isTonightActive ? " active" : ""}`}
@@ -116,6 +116,12 @@ export default function TimeFilterTabs() {
         onClick={() => navigate(tomorrow, tomorrow, currentStart === tomorrow && currentEnd === tomorrow)}
       >
         Tomorrow
+      </button>
+      <button
+        onClick={() => navigate(satKey, sunKey, isWeekendActive)}
+        className={`chip text-[0.7rem] uppercase tracking-wider font-semibold${isWeekendActive ? " active" : ""}`}
+      >
+        This Weekend
       </button>
       <button
         className={"chip text-xs " + (searchParams.get("isFree") === "true" ? "active" : "")}
@@ -133,12 +139,6 @@ export default function TimeFilterTabs() {
         onClick={() => router.push("/map?" + new URLSearchParams([...searchParams, ["locate", "1"]]))}
       >
         Near me
-      </button>
-      <button
-        onClick={() => navigate(satKey, sunKey, isWeekendActive)}
-        className={`chip text-[0.7rem] uppercase tracking-wider font-semibold${isWeekendActive ? " active" : ""}`}
-      >
-        This Weekend
       </button>
       <button
         onClick={toggleHideMusic}

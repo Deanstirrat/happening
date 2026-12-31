@@ -94,7 +94,7 @@ export async function browse(p: URLSearchParams, artists?: Set<string> | null) {
   // Default lower bound: today in SF timezone.
   const windowStart =
     p.get("timeOfDay") === "tonight"
-      ? undefined
+      ? sfMidnightToday
       : p.get("startDate")
         ? sfDayStart(p.get("startDate")!)
         : sfMidnightToday;

@@ -14,6 +14,20 @@ export default async function Quality({
 }) {
   if (!(await getAdminUser())) redirect("/login");
   const p = await searchParams;
+  const since = new Date(Date.now() - 7 * 86400000);
+  const visits = (prefix: string) =>
+    prisma.pageVisit.count({ where: { path: { startsWith: prefix }, createdAt: { gte: since } } });
+  const [views, sourceClicks, directions, calendar, emptyMap, saves, reports, corrections] =
+    await Promise.all([
+      visits("/events/"),
+      visits("/actions/source/"),
+      visits("/actions/directions/"),
+      visits("/actions/calendar/"),
+      visits("/actions/empty/"),
+      prisma.eventInterest.count({ where: { createdAt: { gte: since } } }),
+      prisma.eventReport.count({ where: { createdAt: { gte: since } } }),
+      prisma.eventCorrection.count({ where: { createdAt: { gte: since } } }),
+    ]);
   const events = await prisma.event.findMany({
     where: { status: { in: ["PUBLISHED", "PENDING"] }, startDate: { gte: sfDayStart(sfDayKey(new Date())) } },
     select: {
@@ -71,6 +85,20 @@ export default async function Quality({
         {flagged.length} of {events.length} upcoming records need review. Includes pending events. Times in
         Pacific. Flags can overlap.
       </p>
+      <section className="my-5 bg-surface-container p-4 rounded-lg">
+        <strong>Last 7 days · {views} event page visits</strong>
+        <p>
+          {saves} new saves still active · {sourceClicks} source clicks · {directions} directions · {calendar}{" "}
+          calendar clicks · {emptyMap} empty map visits
+        </p>
+        <p>
+          {reports} reports and {corrections} suggested corrections ·{" "}
+          {views ? (((reports + corrections) * 1000) / views).toFixed(1) : "—"} per 1,000 event visits
+        </p>
+        <small>
+          Visits and clicks count once per session, path and hour. Click tracking began Dec 30, 2026.
+        </small>
+      </section>
       <form className="flex gap-3 flex-wrap my-4">
         <select
           aria-label="Source"

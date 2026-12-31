@@ -1,3 +1,4 @@
+import { blurbMatchesDate } from "@/lib/eventQuality";
 import { formatPrice, eventTime, unknownTime } from "@/lib/eventDisplay";
 import { sfDayKey as localDay } from "@/lib/sfDate";
 export const dynamic = "force-dynamic";
@@ -317,6 +318,7 @@ export default async function EventDetailPage({ params }: { params: Promise<{ id
             <div className="flex flex-col gap-3 mb-8">
               {event.sourceUrl && (
                 <a
+                  data-discovery-action="source"
                   href={event.sourceUrl}
                   target="_blank"
                   rel="noopener noreferrer"
@@ -329,6 +331,7 @@ export default async function EventDetailPage({ params }: { params: Promise<{ id
               <ShareButton title={event.title} large />
               {!unknownTime(event) && (
                 <a
+                  data-discovery-action="calendar"
                   href={`/api/events/${event.id}/ics`}
                   className="btn-secondary w-full py-3 text-sm flex items-center justify-center gap-2"
                 >
@@ -344,17 +347,19 @@ export default async function EventDetailPage({ params }: { params: Promise<{ id
             </div>
 
             {/* Why we featured it — highlighted one-liner for featured events */}
-            {event.featured && event.featuredBlurb && (
-              <div className="mb-8 rounded-lg border border-primary/30 bg-primary/5 p-4">
-                <div className="flex items-center gap-2 mb-2">
-                  <Star size={14} className="text-primary shrink-0" fill="currentColor" />
-                  <h2 className="font-headline font-bold text-sm text-primary lowercase">
-                    why we featured it
-                  </h2>
+            {event.featured &&
+              event.featuredBlurb &&
+              blurbMatchesDate(event.featuredBlurb, event.startDate) && (
+                <div className="mb-8 rounded-lg border border-primary/30 bg-primary/5 p-4">
+                  <div className="flex items-center gap-2 mb-2">
+                    <Star size={14} className="text-primary shrink-0" fill="currentColor" />
+                    <h2 className="font-headline font-bold text-sm text-primary lowercase">
+                      why we featured it
+                    </h2>
+                  </div>
+                  <p className="font-body text-on-surface text-base leading-relaxed">{event.featuredBlurb}</p>
                 </div>
-                <p className="font-body text-on-surface text-base leading-relaxed">{event.featuredBlurb}</p>
-              </div>
-            )}
+              )}
 
             {/* Vibe / description */}
             {event.description && (
@@ -439,6 +444,7 @@ export default async function EventDetailPage({ params }: { params: Promise<{ id
                 </div>
                 {mapsQuery && (
                   <a
+                    data-discovery-action="directions"
                     href={`https://maps.google.com/?q=${encodeURIComponent(mapsQuery)}`}
                     target="_blank"
                     rel="noopener noreferrer"

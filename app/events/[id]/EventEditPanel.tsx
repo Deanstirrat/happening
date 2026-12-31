@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { formatDatetimeLocalSF, sfDateFromLocal } from "@/lib/sfDate";
 import { Pencil, X, Check, Loader2, Trash2, AlertTriangle } from "lucide-react";
 import type { Event } from "@prisma/client";
 import { CATEGORY_LABELS } from "@/lib/types";
@@ -34,14 +35,14 @@ type Fields = {
 function toDatetimeLocal(d: Date | string | null | undefined): string {
   if (!d) return "";
   const date = typeof d === "string" ? new Date(d) : d;
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  return formatDatetimeLocalSF(date);
 }
 
 // datetime-local values have no timezone — convert to ISO so the server always receives UTC
 function datetimeLocalToISO(value: string): string | null {
   if (!value) return null;
-  return new Date(value).toISOString();
+  const [year, month, day, hour, minute] = value.split(/[-T:]/).map(Number);
+  return sfDateFromLocal(year, month, day, hour, minute).toISOString();
 }
 
 function Label({ children }: { children: React.ReactNode }) {
@@ -61,7 +62,8 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
   );
 }
 
-const inputCls = "bg-surface-container-high rounded-lg px-3 py-2 text-sm font-body text-on-surface outline-none focus:ring-2 focus:ring-primary";
+const inputCls =
+  "bg-surface-container-high rounded-lg px-3 py-2 text-sm font-body text-on-surface outline-none focus:ring-2 focus:ring-primary";
 const selectCls = `${inputCls} cursor-pointer`;
 
 export default function EventEditPanel({ event }: { event: Event }) {
@@ -115,8 +117,14 @@ export default function EventEditPanel({ event }: { event: Event }) {
         price: fields.price || null,
         category: fields.category || null,
         recurringType: fields.recurringType || null,
-        tags: fields.tags.split(",").map((t) => t.trim()).filter(Boolean),
-        performers: fields.performers.split(",").map((p) => p.trim()).filter(Boolean),
+        tags: fields.tags
+          .split(",")
+          .map((t) => t.trim())
+          .filter(Boolean),
+        performers: fields.performers
+          .split(",")
+          .map((p) => p.trim())
+          .filter(Boolean),
       }),
     });
 
@@ -156,7 +164,9 @@ export default function EventEditPanel({ event }: { event: Event }) {
         <div className="bg-surface-container rounded-xl px-4 py-4 flex flex-col gap-5">
           {/* Header */}
           <div className="flex items-center justify-between">
-            <span className="font-body text-xs text-on-surface-variant uppercase tracking-widest">Edit event</span>
+            <span className="font-body text-xs text-on-surface-variant uppercase tracking-widest">
+              Edit event
+            </span>
             <button onClick={() => setOpen(false)} className="text-on-surface-variant hover:text-on-surface">
               <X size={15} />
             </button>
@@ -165,18 +175,30 @@ export default function EventEditPanel({ event }: { event: Event }) {
           {/* Status & category */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <Field label="Status">
-              <select value={fields.status} onChange={(e) => set("status", e.target.value)} className={selectCls}>
+              <select
+                value={fields.status}
+                onChange={(e) => set("status", e.target.value)}
+                className={selectCls}
+              >
                 {EVENT_STATUSES.map((s) => (
-                  <option key={s} value={s}>{s.charAt(0) + s.slice(1).toLowerCase()}</option>
+                  <option key={s} value={s}>
+                    {s.charAt(0) + s.slice(1).toLowerCase()}
+                  </option>
                 ))}
               </select>
             </Field>
 
             <Field label="Category">
-              <select value={fields.category} onChange={(e) => set("category", e.target.value)} className={selectCls}>
+              <select
+                value={fields.category}
+                onChange={(e) => set("category", e.target.value)}
+                className={selectCls}
+              >
                 <option value="">— none —</option>
                 {CATEGORIES.map((c) => (
-                  <option key={c} value={c}>{CATEGORY_LABELS[c]}</option>
+                  <option key={c} value={c}>
+                    {CATEGORY_LABELS[c]}
+                  </option>
                 ))}
               </select>
             </Field>
@@ -185,35 +207,73 @@ export default function EventEditPanel({ event }: { event: Event }) {
           {/* Title & source URL */}
           <div className="grid grid-cols-1 gap-3">
             <Field label="Title">
-              <input type="text" value={fields.title} onChange={(e) => set("title", e.target.value)} className={inputCls} />
+              <input
+                type="text"
+                value={fields.title}
+                onChange={(e) => set("title", e.target.value)}
+                className={inputCls}
+              />
             </Field>
 
             <Field label="Source URL">
-              <input type="url" value={fields.sourceUrl} onChange={(e) => set("sourceUrl", e.target.value)} placeholder="https://..." className={inputCls} />
+              <input
+                type="url"
+                value={fields.sourceUrl}
+                onChange={(e) => set("sourceUrl", e.target.value)}
+                placeholder="https://..."
+                className={inputCls}
+              />
             </Field>
 
             <Field label="Image URL">
-              <input type="url" value={fields.imageUrl} onChange={(e) => set("imageUrl", e.target.value)} placeholder="https://..." className={inputCls} />
+              <input
+                type="url"
+                value={fields.imageUrl}
+                onChange={(e) => set("imageUrl", e.target.value)}
+                placeholder="https://..."
+                className={inputCls}
+              />
             </Field>
           </div>
 
           {/* Dates */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <Field label="Start date / time">
-              <input type="datetime-local" value={fields.startDate} onChange={(e) => set("startDate", e.target.value)} className={inputCls} />
+            <Field label="Start date / time (Pacific)">
+              <input
+                type="datetime-local"
+                value={fields.startDate}
+                onChange={(e) => set("startDate", e.target.value)}
+                className={inputCls}
+              />
             </Field>
-            <Field label="End date / time">
-              <input type="datetime-local" value={fields.endDate} onChange={(e) => set("endDate", e.target.value)} className={inputCls} />
+            <Field label="End date / time (Pacific)">
+              <input
+                type="datetime-local"
+                value={fields.endDate}
+                onChange={(e) => set("endDate", e.target.value)}
+                className={inputCls}
+              />
             </Field>
             <label className="flex items-center gap-3 cursor-pointer">
-              <input type="checkbox" checked={fields.allDay} onChange={(e) => set("allDay", e.target.checked)} className="w-4 h-4 accent-primary" />
+              <input
+                type="checkbox"
+                checked={fields.allDay}
+                onChange={(e) => set("allDay", e.target.checked)}
+                className="w-4 h-4 accent-primary"
+              />
               <span className="font-body text-sm text-on-surface">All day event</span>
             </label>
             <Field label="Recurring">
-              <select value={fields.recurringType} onChange={(e) => set("recurringType", e.target.value)} className={selectCls}>
+              <select
+                value={fields.recurringType}
+                onChange={(e) => set("recurringType", e.target.value)}
+                className={selectCls}
+              >
                 <option value="">— not recurring —</option>
                 {RECURRING_TYPES.map((r) => (
-                  <option key={r} value={r}>{r.charAt(0) + r.slice(1).toLowerCase()}</option>
+                  <option key={r} value={r}>
+                    {r.charAt(0) + r.slice(1).toLowerCase()}
+                  </option>
                 ))}
               </select>
             </Field>
@@ -222,26 +282,57 @@ export default function EventEditPanel({ event }: { event: Event }) {
           {/* Venue */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <Field label="Venue name">
-              <input type="text" value={fields.venueName} onChange={(e) => set("venueName", e.target.value)} className={inputCls} />
+              <input
+                type="text"
+                value={fields.venueName}
+                onChange={(e) => set("venueName", e.target.value)}
+                className={inputCls}
+              />
             </Field>
             <Field label="Neighborhood">
-              <input type="text" value={fields.neighborhood} onChange={(e) => set("neighborhood", e.target.value)} className={inputCls} />
+              <input
+                type="text"
+                value={fields.neighborhood}
+                onChange={(e) => set("neighborhood", e.target.value)}
+                className={inputCls}
+              />
             </Field>
             <Field label="Venue address">
-              <input type="text" value={fields.venueAddress} onChange={(e) => set("venueAddress", e.target.value)} className={inputCls} />
+              <input
+                type="text"
+                value={fields.venueAddress}
+                onChange={(e) => set("venueAddress", e.target.value)}
+                className={inputCls}
+              />
             </Field>
             <Field label="City">
-              <input type="text" value={fields.city} onChange={(e) => set("city", e.target.value)} className={inputCls} />
+              <input
+                type="text"
+                value={fields.city}
+                onChange={(e) => set("city", e.target.value)}
+                className={inputCls}
+              />
             </Field>
           </div>
 
           {/* Price */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <Field label="Price">
-              <input type="text" value={fields.price} onChange={(e) => set("price", e.target.value)} placeholder="e.g. $15" className={inputCls} />
+              <input
+                type="text"
+                value={fields.price}
+                onChange={(e) => set("price", e.target.value)}
+                placeholder="e.g. $15"
+                className={inputCls}
+              />
             </Field>
             <label className="flex items-center gap-3 cursor-pointer pt-5">
-              <input type="checkbox" checked={fields.isFree} onChange={(e) => set("isFree", e.target.checked)} className="w-4 h-4 accent-primary" />
+              <input
+                type="checkbox"
+                checked={fields.isFree}
+                onChange={(e) => set("isFree", e.target.checked)}
+                className="w-4 h-4 accent-primary"
+              />
               <span className="font-body text-sm text-on-surface">Free event</span>
             </label>
           </div>
@@ -249,21 +340,36 @@ export default function EventEditPanel({ event }: { event: Event }) {
           {/* Tags & performers */}
           <div className="grid grid-cols-1 gap-3">
             <Field label="Tags (comma-separated)">
-              <input type="text" value={fields.tags} onChange={(e) => set("tags", e.target.value)} placeholder="jazz, outdoor, free..." className={inputCls} />
+              <input
+                type="text"
+                value={fields.tags}
+                onChange={(e) => set("tags", e.target.value)}
+                placeholder="jazz, outdoor, free..."
+                className={inputCls}
+              />
             </Field>
             <Field label="Performers (comma-separated)">
-              <input type="text" value={fields.performers} onChange={(e) => set("performers", e.target.value)} placeholder="Artist One, Artist Two..." className={inputCls} />
+              <input
+                type="text"
+                value={fields.performers}
+                onChange={(e) => set("performers", e.target.value)}
+                placeholder="Artist One, Artist Two..."
+                className={inputCls}
+              />
             </Field>
           </div>
 
           {/* Description */}
           <Field label="Description">
-            <textarea value={fields.description} onChange={(e) => set("description", e.target.value)} rows={4} className={`${inputCls} resize-none`} />
+            <textarea
+              value={fields.description}
+              onChange={(e) => set("description", e.target.value)}
+              rows={4}
+              className={`${inputCls} resize-none`}
+            />
           </Field>
 
-          {saveStatus === "error" && (
-            <p className="text-xs font-body text-red-400">{errorMsg}</p>
-          )}
+          {saveStatus === "error" && <p className="text-xs font-body text-red-400">{errorMsg}</p>}
 
           {/* Save */}
           <div className="flex items-center gap-3">
@@ -273,14 +379,23 @@ export default function EventEditPanel({ event }: { event: Event }) {
               className="btn-primary py-2 px-5 text-sm flex items-center gap-2 disabled:opacity-50"
             >
               {saveStatus === "saving" ? (
-                <><Loader2 size={13} className="animate-spin" />saving…</>
+                <>
+                  <Loader2 size={13} className="animate-spin" />
+                  saving…
+                </>
               ) : saveStatus === "saved" ? (
-                <><Check size={13} />saved</>
+                <>
+                  <Check size={13} />
+                  saved
+                </>
               ) : (
                 "save changes"
               )}
             </button>
-            <button onClick={() => setOpen(false)} className="font-body text-xs text-on-surface-variant hover:text-on-surface transition-colors">
+            <button
+              onClick={() => setOpen(false)}
+              className="font-body text-xs text-on-surface-variant hover:text-on-surface transition-colors"
+            >
               cancel
             </button>
           </div>

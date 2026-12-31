@@ -48,7 +48,7 @@ export default function BugReportButton() {
     <>
       <button
         onClick={() => setOpen(true)}
-        className="fixed bottom-16 sm:bottom-4 right-4 z-40 font-body text-xs text-on-surface-variant hover:text-on-surface px-3 py-2 rounded-full bg-surface-container hover:bg-surface-container-high transition-colors"
+        className="block mx-auto my-3 sm:fixed sm:bottom-4 sm:right-4 z-40 font-body text-xs text-on-surface-variant hover:text-on-surface px-3 py-2 rounded-full bg-surface-container hover:bg-surface-container-high transition-colors"
       >
         report a bug
       </button>
@@ -75,9 +75,7 @@ export default function BugReportButton() {
             </div>
 
             {status === "success" ? (
-              <p className="font-body text-sm text-on-surface py-4 text-center">
-                thanks for the report!
-              </p>
+              <p className="font-body text-sm text-on-surface py-4 text-center">thanks for the report!</p>
             ) : (
               <>
                 <div className="flex flex-col gap-3">

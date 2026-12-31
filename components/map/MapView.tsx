@@ -8,6 +8,8 @@ import { CATEGORY_COLORS, CATEGORY_LABELS } from "@/lib/types";
 import { Star, Flame } from "lucide-react";
 import { categoryIconComponent, categoryIconSvg, glyphSvg } from "./categoryIcons";
 import Link from "next/link";
+import { getSessionId } from "@/lib/sessionId";
+import { streetMatch } from "@/lib/verifiedLocations";
 import { eventTime } from "@/lib/eventDisplay";
 
 const MIN_MARKER = 30;
@@ -53,6 +55,16 @@ export default function MapView({ events }: { events: EventSummary[] }) {
   useEffect(() => {
     if (!mapRef.current || leafletMapRef.current) return;
 
+    if (!events.length) {
+      try {
+        void fetch("/api/track/visit", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ sessionId: getSessionId(), path: "/actions/empty/map" }),
+          keepalive: true,
+        }).catch(() => {});
+      } catch {}
+    }
     let cancelled = false;
 
     // Dynamically import Leaflet to avoid SSR issues
@@ -140,7 +152,11 @@ export default function MapView({ events }: { events: EventSummary[] }) {
 
       const groups = new Map<string, EventSummary[]>();
       for (const e of eventsWithCoords) {
-        const key = e.latitude + "," + e.longitude;
+        const address = streetMatch(e.venueName, e.venueAddress);
+        const key =
+          address && Math.hypot((address[1] - e.latitude!) * 111, (address[2] - e.longitude!) * 88) < 0.15
+            ? address[0]
+            : e.latitude + "," + e.longitude;
         const group = groups.get(key) ?? [];
         group.push(e);
         groups.set(key, group);
@@ -204,7 +220,11 @@ export default function MapView({ events }: { events: EventSummary[] }) {
         const element = marker.getElement();
         element?.setAttribute(
           "aria-label",
-          (event.venueName || event.title) + ", " + group.length + " events, " + eventTime(group[0], true),
+          (event.venueName || event.title) +
+            ", " +
+            group.length +
+            (group.length === 1 ? " event, " : " events, ") +
+            eventTime(group[0], true),
         );
         const open = () => {
           trigger.current = element ?? null;

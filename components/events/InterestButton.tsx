@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Heart } from "lucide-react";
-import { isEventSaved, setEventSaved } from "@/lib/savedEvents";
+import { isEventSaved, setEventSaved, subscribeSavedEvents } from "@/lib/savedEvents";
 import { getSessionId } from "@/lib/sessionId";
 
 type Variant = "detail" | "overlay" | "compact";
@@ -21,7 +21,9 @@ export default function InterestButton({ eventId, initialCount, variant = "detai
 
   // Initial vote state is read from localStorage (anonymous, no server round-trip).
   useEffect(() => {
-    setInterested(isEventSaved(eventId));
+    const sync = () => setInterested(isEventSaved(eventId));
+    sync();
+    return subscribeSavedEvents(sync);
   }, [eventId]);
 
   const [message, setMessage] = useState("");
@@ -54,7 +56,13 @@ export default function InterestButton({ eventId, initialCount, variant = "detai
       });
       if (!res.ok) throw new Error("request failed");
       const data = await res.json();
-      setMessage(next ? "Saved on this device" : "Removed from saved");
+      setMessage(
+        next
+          ? isEventSaved(eventId)
+            ? "Saved on this device"
+            : "Device storage unavailable"
+          : "Removed from saved",
+      );
       // Reconcile with authoritative server count.
       if (typeof data.count === "number") setCount(data.count);
       if (typeof data.interested === "boolean") {

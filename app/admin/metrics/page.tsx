@@ -91,16 +91,16 @@ export default async function MetricsPage({ searchParams }: Props) {
       },
     }),
     prisma.pageVisit.findMany({
-      where: since ? { createdAt: { gte: since } } : {},
+      where: { NOT:{path:{startsWith:"/actions/"}},...(since?{createdAt:{gte:since}}:{}) },
       select: { sessionId: true, path: true, createdAt: true },
     }),
     prisma.pageVisit.findMany({
-      where: { createdAt: { gte: chartStart } },
+      where: { NOT:{path:{startsWith:"/actions/"}},createdAt: { gte: chartStart } },
       select: { sessionId: true, createdAt: true },
     }),
     prevSince && since
       ? prisma.pageVisit.findMany({
-          where: { createdAt: { gte: prevSince, lt: since } },
+          where: { NOT:{path:{startsWith:"/actions/"}},createdAt: { gte: prevSince, lt: since } },
           select: { sessionId: true },
         })
       : Promise.resolve([] as { sessionId: string }[]),

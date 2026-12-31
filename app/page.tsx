@@ -1,3 +1,4 @@
+import { blurbMatchesDate } from "@/lib/eventQuality";
 export const dynamic = "force-dynamic";
 
 import { Suspense } from "react";
@@ -78,6 +79,7 @@ async function getWeeklyFeaturedEvents(
     : events;
   return filtered.map(({ _count, externalInterest, ...e }) => ({
     ...e,
+    featuredBlurb: e.featuredBlurb && blurbMatchesDate(e.featuredBlurb, e.startDate) ? e.featuredBlurb : null,
     startDate: e.startDate.toISOString(),
     endDate: e.endDate?.toISOString() ?? null,
     featuredAt: e.featuredAt?.toISOString() ?? null,
@@ -310,6 +312,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Sea
         <div className="w-full lg:w-52 lg:shrink-0">
           <Suspense>
             <FilterSidebar
+              key={toQuery(params).toString()}
               sources={sources}
               spotifyEnabled={spotifyEnabled}
               spotifyConnected={spotifyConnected}

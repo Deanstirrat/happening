@@ -56,6 +56,14 @@ export function readListing(event: ScrapedEvent, html: string) {
     return false;
   if (social) {
     const name = item.location?.name;
+    if (
+      typeof name === "string" &&
+      /^Across the Street from Flywheel Coffee/i.test(name) &&
+      item.location?.address?.streetAddress === "672 Stanyan St"
+    ) {
+      event.venueName = name;
+      event.latitude = event.longitude = undefined;
+    }
     if (typeof name === "string" && hiddenLocation(name)) {
       event.venueName = "To Be Announced";
       event.venueAddress = undefined;
@@ -139,7 +147,11 @@ export function isSingleListing(slug: string, url: string) {
 
 export function applySourceRules(slug: string, event: ScrapedEvent) {
   const name = event.venueName?.trim() ?? "";
-  if (slug === "badslava" && /^mad dog in the fog$/i.test(name) && /^(530|1568) Haight\b/i.test(event.venueAddress ?? "")) {
+  if (
+    slug === "badslava" &&
+    /^mad dog in the fog$/i.test(name) &&
+    /^(530|1568) Haight\b/i.test(event.venueAddress ?? "")
+  ) {
     event.venueAddress = "1568 Haight St, San Francisco, CA";
     event.latitude = event.longitude = undefined;
   }
@@ -164,6 +176,10 @@ export function applySourceRules(slug: string, event: ScrapedEvent) {
   if (slug === "badslava" && /^spark social sf$/i.test(name))
     event.venueAddress = "601 Mission Bay Blvd North, San Francisco, CA";
   if (slug === "foopee") {
+    if (/^thrillhouse (?:reoorcs|records), s\.f\.$/i.test(name)) {
+      event.venueName = "Thrillhouse Records";
+      event.venueAddress = "3422 Mission St, San Francisco, CA";
+    }
     if (name === "Sunset Village, S.F.") event.venueAddress = "4114 Judah St, San Francisco, CA";
     else if (name === "Natural Batting Cage, S.F.") event.venueAddress = "358 Brannan St, San Francisco, CA";
     else if (/^924 gilman street, s\.f\./i.test(name)) {

@@ -26,6 +26,7 @@ const throttledFetch = pThrottle({ limit: 1, interval: 1100 })(async (url: strin
 export async function geocodeEvent(event: ScrapedEvent, sourceSlug?: string): Promise<GeoResult> {
   const empty = { latitude: null, longitude: null, neighborhood: null };
   if (hiddenLocation(event.venueName)) return empty;
+  if (/^across the street from\b/i.test(event.venueName ?? "")) return empty;
   const match = streetMatch(event.venueName, event.venueAddress);
   if (match) {
     const [, latitude, longitude] = match;

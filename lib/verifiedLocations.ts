@@ -67,6 +67,11 @@ export function cleanAddress(address?: string | null) {
 }
 export function streetMatch(name?: string | null, address?: string | null) {
   const a = cleanAddress(address)?.toLowerCase() || "";
+  // 135 4th also exists on Treasure Island. Require the downtown ZIP.
+  if (/^135 4th st(?:reet)?\b.*\b94103\b/.test(a))
+    return ["135 4th St, San Francisco, CA 94103", 37.784044, -122.403609] as const;
+  if (/^2151 martin luther king jr\.? way, berkeley, ca 94704\b/.test(a))
+    return ["2151 Martin Luther King Jr Way, Berkeley, CA 94704", 37.87015, -122.272753] as const;
   const named = streets[names[name?.trim().toLowerCase() ?? ""]];
   if (a && !/san francisco|\bsf\b/.test(a)) return;
   const street = streets.find(

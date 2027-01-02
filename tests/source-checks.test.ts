@@ -20,8 +20,16 @@ test("Relocated trivia venue and equivalent street labels", () => {
   x.venueAddress = "530 Haight St, San Francisco, CA";
   applySourceRules("badslava", x);
   assert.equal(streetMatch(x.venueName, x.venueAddress)?.[2], -122.448059);
-  assert.equal(streetKey("301 Van Ness Avenue 301 Van Ness Avenue"), streetKey("301 Van Ness Ave San Francisco, CA"));
+  assert.equal(
+    streetKey("301 Van Ness Avenue 301 Van Ness Avenue"),
+    streetKey("301 Van Ness Ave San Francisco, CA"),
+  );
   assert.equal(streetKey("2 Waverly Place"), streetKey("2 Waverly Pl"));
+  assert.equal(
+    streetMatch("AMC Metreon 16", "135 4th St, Unit 3000, San Francisco, CA 94103")?.[1],
+    37.784044,
+  );
+  assert.equal(streetMatch("Other", "135 4th St, San Francisco, CA 94130"), undefined);
 });
 test("Foopee distinguishes doors, shows, price, unknown and ranges", () => {
   assert.deepEqual(foopeeTime("21+ $20 7:30pm/8pm"), [20, 0]);

@@ -5,6 +5,10 @@ export function streetKey(text: string) {
     .toLowerCase()
     .split(",")[0]
     .replace(/[.']/g, "")
+    .replace(/\s+san francisco(?:\s+ca.*)?$/, "")
+    .replace(/^(.+)\s+\1$/, "$1")
+    .replace(/\bplace$/, "pl")
+    .replace(/^1015 folsom$/, "1015 folsom st")
     .replace(
       /\b(street|avenue|boulevard|drive|road)\b/g,
       (w) =>

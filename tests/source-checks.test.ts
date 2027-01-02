@@ -14,6 +14,15 @@ const page = (name: string, startDate: string, extra = {}) =>
   '<script type="application/ld+json">' +
   JSON.stringify({ "@type": "MusicEvent", name, startDate, ...extra }) +
   "</script>";
+test("Relocated trivia venue and equivalent street labels", () => {
+  const x = event("Trivia", "https://badslava.com/san-francisco-trivia-nights.php");
+  x.venueName = "Mad Dog In The Fog";
+  x.venueAddress = "530 Haight St, San Francisco, CA";
+  applySourceRules("badslava", x);
+  assert.equal(streetMatch(x.venueName, x.venueAddress)?.[2], -122.448059);
+  assert.equal(streetKey("301 Van Ness Avenue 301 Van Ness Avenue"), streetKey("301 Van Ness Ave San Francisco, CA"));
+  assert.equal(streetKey("2 Waverly Place"), streetKey("2 Waverly Pl"));
+});
 test("Foopee distinguishes doors, shows, price, unknown and ranges", () => {
   assert.deepEqual(foopeeTime("21+ $20 7:30pm/8pm"), [20, 0]);
   assert.deepEqual(foopeeTime("noon/1pm til 7pm"), [13, 0]);

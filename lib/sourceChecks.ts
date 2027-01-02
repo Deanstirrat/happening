@@ -139,6 +139,10 @@ export function isSingleListing(slug: string, url: string) {
 
 export function applySourceRules(slug: string, event: ScrapedEvent) {
   const name = event.venueName?.trim() ?? "";
+  if (slug === "badslava" && /^mad dog in the fog$/i.test(name) && /^(530|1568) Haight\b/i.test(event.venueAddress ?? "")) {
+    event.venueAddress = "1568 Haight St, San Francisco, CA";
+    event.latitude = event.longitude = undefined;
+  }
   if (hiddenLocation(name)) {
     event.latitude = event.longitude = undefined;
     event.venueAddress = undefined;

@@ -1,3 +1,4 @@
+import { foopeeTime } from "../sourceChecks";
 import * as cheerio from "cheerio";
 import { BaseScraper } from "./base";
 import type { ScrapedEvent } from "./base";
@@ -108,6 +109,7 @@ export class FoopeeScraper extends BaseScraper {
         clone.find("a").remove();
         const infoText = clone.text().replace(/\s+/g, " ").trim();
 
+        const time = foopeeTime(infoText);
         const priceMatch = infoText.match(/\$[\d.]+(?:\/\$[\d.]+)?/);
         const price = priceMatch ? priceMatch[0] : undefined;
         const isFree = /\bfree\b/i.test(infoText);
@@ -119,7 +121,8 @@ export class FoopeeScraper extends BaseScraper {
         events.push({
           title,
           description,
-          startDate: sfDateFromLocal(year, month, day, 19, 0),
+          startDate: sfDateFromLocal(year, month, day, time?.[0] ?? 12, time?.[1] ?? 0),
+          allDay: !time,
           venueName: correctedVenueName || undefined,
           price,
           isFree,

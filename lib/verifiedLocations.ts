@@ -1,3 +1,29 @@
+import streetData from "./venueStreets.json";
+// Census street matches for public venues, January 2027.
+export function streetKey(text: string) {
+  return text
+    .toLowerCase()
+    .split(",")[0]
+    .replace(/[.']/g, "")
+    .replace(
+      /\b(street|avenue|boulevard|drive|road)\b/g,
+      (w) =>
+        (
+          ({ street: "st", avenue: "ave", boulevard: "blvd", drive: "dr", road: "rd" }) as Record<
+            string,
+            string
+          >
+        )[w],
+    )
+    .replace(/\s+(?:suite|unit|floor|fl|\d+(?:st|nd|rd|th) floor)\b.*$/, "")
+    .trim();
+}
+const byStreet = new Map(
+  Object.entries(streetData).map(([address, [lat, lon]]) => [
+    streetKey(address),
+    [address, lat, lon] as const,
+  ]),
+);
 // SF street matches, US Census Geocoder Public_AR_Current, Dec 30 2026.
 // Coordinates identify a street address, not an entrance.
 export const streets = [
@@ -43,11 +69,16 @@ export function streetMatch(name?: string | null, address?: string | null) {
     ([line]) => a.startsWith(line.toLowerCase() + ",") || a.startsWith(line.toLowerCase() + " "),
   );
   return (
-    street ?? (named && (!/^\d/.test(a) || a.startsWith(named[0].split(" ")[0] + " ")) ? named : undefined)
+    street ??
+    byStreet.get(streetKey(a)) ??
+    (named && (!/^\d/.test(a) || a.startsWith(named[0].split(" ")[0] + " ")) ? named : undefined)
   );
 }
 export function genericPin(lat?: number | null, lon?: number | null) {
   return (
-    lat != null && lon != null && Math.abs(lat - 37.7879363) < 0.00001 && Math.abs(lon + 122.40752) < 0.00001
+    lat != null &&
+    lon != null &&
+    ((Math.abs(lat - 37.7879363) < 0.00001 && Math.abs(lon + 122.40752) < 0.00001) ||
+      (Math.abs(lat - 37.7749295) < 0.00001 && Math.abs(lon + 122.4194155) < 0.00001))
   );
 }

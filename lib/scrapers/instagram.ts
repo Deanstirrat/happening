@@ -2,7 +2,7 @@ import { put } from "@vercel/blob";
 import { BaseScraper } from "./base";
 import type { ScrapedEvent } from "./base";
 import { parseDate } from "@/lib/createEvent";
-import { sfDayStart } from "@/lib/sfDate";
+import { dateOnly } from "../sourceChecks";
 import { extractEventFromImage, extractEventFromCaption } from "@/lib/extract";
 import { INSTAGRAM_ACCOUNTS, type InstagramAccount } from "./instagram-accounts";
 import { prisma } from "@/lib/prisma";
@@ -272,11 +272,7 @@ export class InstagramScraper extends BaseScraper {
       // the wrong SF calendar day. Flag these as allDay so dedup knows the
       // time is a placeholder, not a real start time (see runner.ts).
       const noTimeProvided = !extracted.timeRaw?.trim();
-      if (noTimeProvided) {
-        const dateKey = startDate.toISOString().slice(0, 10); // YYYY-MM-DD
-        const sfMidnight = sfDayStart(dateKey);
-        startDate = new Date(sfMidnight.getTime() + 12 * 60 * 60 * 1000);
-      }
+      if (noTimeProvided) startDate = dateOnly(startDate);
 
       // Discard events that are already over (>1 day in the past).
       if (startDate.getTime() < Date.now() - 86_400_000) return null;

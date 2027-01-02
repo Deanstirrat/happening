@@ -102,6 +102,10 @@ export class FerryBuildingScraper extends BaseScraper {
       // EventON repeats each recurring instance with the same canonical URL plus
       // a per-instance ?…/var/ri-N suffix. Dedupe on url + day to avoid stacking
       // identical listings while still keeping distinct dates.
+      if (/^Monday Yoga$/i.test(title) && /wellness-wednesday-2\//.test(ld.url) && /T0?0:00/.test(ld.startDate) && ld.endDate && /T13:00/.test(ld.endDate)) {
+        const [y,m,d] = ld.startDate.split("T")[0].split("-").map(Number);
+        startDate.setTime(+sfDateFromLocal(y,m,d,12,0));
+      }
       const key = `${ld.url.split("/var/")[0]}|${startDate.toDateString()}`;
       if (seen.has(key)) return;
       seen.add(key);

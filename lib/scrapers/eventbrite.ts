@@ -496,6 +496,10 @@ export function isLikelyBayArea(addr: string): boolean {
 }
 
 export function parseEbLocal(raw: string): Date | null {
+  if (/T.*(?:Z|[+-]\d{2}:?\d{2})$/i.test(raw)) {
+    const value=new Date(raw);
+    return Number.isFinite(+value)?value:null;
+  }
   const m = raw.match(/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/);
   if (!m) return null;
   return sfDateFromLocal(+m[1], +m[2], +m[3], +(m[4] ?? 0), +(m[5] ?? 0));
@@ -505,7 +509,9 @@ export function parseEbSeparateDateTime(dateStr: string, timeStr: string): Date 
   const dm = dateStr.match(/^(\d{4})-(\d{2})-(\d{2})/);
   if (!dm) return null;
   const tm = timeStr.match(/^(\d{1,2}):(\d{2})/);
-  const hours = tm ? +tm[1] : 0;
-  const minutes = tm ? +tm[2] : 0;
+  if (!tm || +tm[1]>23 || +tm[2]>59) return null;
+  const period=timeStr.match(/([ap])m\s*$/i)?.[1];
+  const hours = period ? +tm[1]%12 + (period.toLowerCase()==="p"?12:0) : +tm[1];
+  const minutes = +tm[2];
   return sfDateFromLocal(+dm[1], +dm[2], +dm[3], hours, minutes);
 }

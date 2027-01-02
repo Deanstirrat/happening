@@ -27,26 +27,43 @@ function decodeHtmlEntities(text: string): string {
 }
 
 const MONTH_NAMES: Record<string, number> = {
-  jan: 1, january: 1,
-  feb: 2, february: 2,
-  mar: 3, march: 3,
-  apr: 4, april: 4,
+  jan: 1,
+  january: 1,
+  feb: 2,
+  february: 2,
+  mar: 3,
+  march: 3,
+  apr: 4,
+  april: 4,
   may: 5,
-  jun: 6, june: 6,
-  jul: 7, july: 7,
-  aug: 8, august: 8,
-  sep: 9, sept: 9, september: 9,
-  oct: 10, october: 10,
-  nov: 11, november: 11,
-  dec: 12, december: 12,
+  jun: 6,
+  june: 6,
+  jul: 7,
+  july: 7,
+  aug: 8,
+  august: 8,
+  sep: 9,
+  sept: 9,
+  september: 9,
+  oct: 10,
+  october: 10,
+  nov: 11,
+  november: 11,
+  dec: 12,
+  december: 12,
 };
 
 /**
  * Try to extract a date (and optional time) from a Reddit post title.
  * Returns { date, hasTime } or null if no date found.
  */
-function parseDateFromTitle(title: string, createdUtc: number): { date: Date; hasTime: boolean } | null {
-  const now = new Date();
+export function parseDateFromTitle(
+  title: string,
+  createdUtc: number,
+): { date: Date; hasTime: boolean } | null {
+  // Infer missing years relative to the original post, even on historical reimports.
+  const now = new Date(createdUtc * 1000);
+  if (!Number.isFinite(+now)) return null;
   const currentYear = now.getFullYear();
 
   // Strip leading day-of-week abbreviations inside brackets: [Sat 3/28] → [3/28]
@@ -65,7 +82,10 @@ function parseDateFromTitle(title: string, createdUtc: number): { date: Date; ha
       year = resolveYear(month, day, now);
     }
     const time = extractTime(title);
-    return { date: sfDateFromLocal(year, month, day, time?.hours ?? 0, time?.minutes ?? 0), hasTime: !!time };
+    return {
+      date: sfDateFromLocal(year, month, day, time?.hours ?? 12, time?.minutes ?? 0),
+      hasTime: !!time,
+    };
   }
 
   // Pattern 2: [Month D] or [Month DD] e.g. [March 28] or [Mar 28]
@@ -77,7 +97,10 @@ function parseDateFromTitle(title: string, createdUtc: number): { date: Date; ha
       const day = parseInt(namedMonthMatch[2]);
       const year = namedMonthMatch[3] ? parseInt(namedMonthMatch[3]) : resolveYear(month, day, now);
       const time = extractTime(title);
-      return { date: sfDateFromLocal(year, month, day, time?.hours ?? 0, time?.minutes ?? 0), hasTime: !!time };
+      return {
+        date: sfDateFromLocal(year, month, day, time?.hours ?? 12, time?.minutes ?? 0),
+        hasTime: !!time,
+      };
     }
   }
 
@@ -90,7 +113,10 @@ function parseDateFromTitle(title: string, createdUtc: number): { date: Date; ha
       const day = parseInt(looseMatch[2]);
       const year = looseMatch[3] ? parseInt(looseMatch[3]) : resolveYear(month, day, now);
       const time = extractTime(title);
-      return { date: sfDateFromLocal(year, month, day, time?.hours ?? 0, time?.minutes ?? 0), hasTime: !!time };
+      return {
+        date: sfDateFromLocal(year, month, day, time?.hours ?? 12, time?.minutes ?? 0),
+        hasTime: !!time,
+      };
     }
   }
 
@@ -167,13 +193,16 @@ export class RedditSFEventsScraper extends BaseScraper {
       const requestUrl: string = `${this.SUBREDDIT_URL}.json?limit=100${after ? `&after=${after}` : ""}`;
 
       try {
-        const response: import("axios").AxiosResponse<RedditListing> = await axios.get<RedditListing>(requestUrl, {
-          headers: {
-            "User-Agent": "web:happening-sf:1.0 (by /u/happeningsf)",
-            Accept: "application/json",
+        const response: import("axios").AxiosResponse<RedditListing> = await axios.get<RedditListing>(
+          requestUrl,
+          {
+            headers: {
+              "User-Agent": "web:happening-sf:1.0 (by /u/happeningsf)",
+              Accept: "application/json",
+            },
+            timeout: 15000,
           },
-          timeout: 15000,
-        });
+        );
 
         const posts = response.data.data.children;
         if (posts.length === 0) break;
@@ -216,9 +245,13 @@ export class RedditSFEventsScraper extends BaseScraper {
     }
 
     // Use selftext as description if it has meaningful content
-    const description = selftext && selftext !== "[removed]" && selftext !== "[deleted]"
-      ? selftext.slice(0, 500).replace(/\s+\S*$/, "").trim() || undefined
-      : undefined;
+    const description =
+      selftext && selftext !== "[removed]" && selftext !== "[deleted]"
+        ? selftext
+            .slice(0, 500)
+            .replace(/\s+\S*$/, "")
+            .trim() || undefined
+        : undefined;
 
     return {
       externalId: id,

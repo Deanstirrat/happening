@@ -1,12 +1,20 @@
+import {
+  readListing,
+  applySourceRules,
+  hiddenLocation,
+  sourceHold,
+  isSingleListing,
+  dateOnly,
+} from "../sourceChecks";
 import { cleanAddress } from "../verifiedLocations";
 import { prisma } from "@/lib/prisma";
 import { geocodeEvent } from "@/lib/geocode";
 import { resolveVenueId } from "@/lib/venueLink";
 import { categorizeEvent } from "@/lib/categorize";
-import { BaseScraper } from "./base";
+import { BaseScraper, type ScrapedEvent } from "./base";
 import { tokenize, isFuzzyMatch, areLikelyDifferentEvents, isVenueFuzzyMatch, MIN_TOKENS } from "@/lib/fuzzy";
 import { tagRecurringEvents } from "@/lib/recurring";
-import { sfDayKey, sfDayStart, sfDayEnd } from "@/lib/sfDate";
+import { sfHourOf, sfDayKey, sfDayStart, sfDayEnd } from "@/lib/sfDate";
 import { isTooFarFromSf } from "@/lib/geo";
 import { parseMeta, pickStoredDescription } from "@/lib/enrichDescription";
 import { isPlaceholderVenue, isServiceAreaTBA } from "@/lib/venues";
@@ -164,7 +172,10 @@ export const SCRAPERS: Record<string, BaseScraper> = {
 
 const IMAGE_BACKFILL_CONCURRENCY = 5;
 
-async function fetchMetaFromSourceUrl(url: string): Promise<{ imageUrl?: string; description?: string }> {
+async function fetchMetaFromSourceUrl(
+  url: string,
+  listing?: ScrapedEvent,
+): Promise<{ imageUrl?: string; description?: string }> {
   try {
     const res = await fetch(url, {
       headers: {
@@ -175,6 +186,7 @@ async function fetchMetaFromSourceUrl(url: string): Promise<{ imageUrl?: string;
       signal: AbortSignal.timeout(10000),
     });
     const html = await res.text();
+    if (listing && res.ok) readListing(listing, html);
 
     // Best storable description from page metadata (JSON-LD Event copy → og: →
     // meta description). No AI here — the page-body + Haiku fallback runs later,
@@ -299,14 +311,23 @@ async function scrapeSource(
   console.log(`[${slug}] Got ${events.length} events`);
 
   // Backfill images and descriptions for events the scraper didn't provide them for
-  const needsMeta = events.filter((e) => !e.imageUrl || !e.description);
+  const needsMeta = events.filter(
+    (e) =>
+      !e.imageUrl ||
+      !e.description ||
+      (slug === "luma" && !e.venueAddress) ||
+      (slug === "eventbrite" && !sfHourOf(e.startDate)),
+  );
   if (needsMeta.length > 0) {
     console.log(`[${slug}] Backfilling meta for ${needsMeta.length} events...`);
     for (let i = 0; i < needsMeta.length; i += IMAGE_BACKFILL_CONCURRENCY) {
       const batch = needsMeta.slice(i, i + IMAGE_BACKFILL_CONCURRENCY);
       await Promise.all(
         batch.map(async (event) => {
-          const { imageUrl, description } = await fetchMetaFromSourceUrl(event.sourceUrl);
+          const { imageUrl, description } = await fetchMetaFromSourceUrl(
+            event.sourceUrl,
+            ["funcheap", "eventbrite", "luma", "partiful"].includes(slug) ? event : undefined,
+          );
           if (imageUrl && !event.imageUrl) event.imageUrl = imageUrl;
           if (description && !event.description) event.description = description;
         }),
@@ -329,10 +350,24 @@ async function scrapeSource(
   // Pre-build per-SF-day cache to avoid O(n²) DB queries in the dedup loop.
   const dayEventsCache = new Map<string, DayEvent[]>();
   for (const event of events) {
+    applySourceRules(slug, event);
     event.venueAddress = cleanAddress(event.venueAddress);
     if (event.endDate && !(event.endDate > event.startDate)) {
-      event.tags = [...(event.tags ?? []), "check-end"];
+      if (+event.endDate !== +event.startDate) event.tags = [...(event.tags ?? []), "check-end"];
       event.endDate = undefined;
+    }
+    if (
+      slug === "sflive" &&
+      (!event.endDate ||
+        (sfHourOf(event.endDate) === 23 && event.endDate.getUTCMinutes() === 59) ||
+        sfHourOf(event.endDate) === 0) &&
+      sfHourOf(event.startDate) === 0 &&
+      !event.startDate.getUTCMinutes() &&
+      !/midnight|after.?hours/i.test(event.title)
+    ) {
+      event.startDate = dateOnly(event.startDate);
+      if (event.endDate && event.endDate <= event.startDate) event.endDate = undefined;
+      event.allDay = true;
     }
     const incomingTokens = tokenize(event.title);
     const needsDayCheck = incomingTokens.size >= MIN_TOKENS || Boolean(event.venueName);
@@ -371,6 +406,7 @@ async function scrapeSource(
   for (const event of events) {
     if (/insert band name|weekday template/i.test(event.title)) continue;
     const dedupeHash = scraper.computeDedupeHash(event);
+    if (sourceHold(slug, event)) event.tags = [...new Set([...(event.tags ?? []), "source-conflict"])];
 
     // Skip blocklisted events (by hash, URL, or title)
     if (
@@ -438,6 +474,7 @@ async function scrapeSource(
     };
 
     async function enrichExisting(existing: ExistingRow) {
+      if (event.tags?.includes("source-conflict")) return;
       const enrichments: Record<string, unknown> = {};
       if (!existing.imageUrl && event.imageUrl) {
         enrichments.imageUrl = event.imageUrl;
@@ -450,7 +487,7 @@ async function scrapeSource(
       // while endDate is in the future; a row first seen before the source
       // exposed a range would otherwise age out on its opening day. endDate isn't
       // part of the dedupe hash, so this never risks a key collision.
-      if (!existing.endDate && event.endDate) {
+      if (!existing.endDate && event.endDate && event.endDate > existing.startDate) {
         enrichments.endDate = event.endDate;
       }
       // Refresh the external popularity signal (e.g. RA "interested" count).
@@ -504,10 +541,56 @@ async function scrapeSource(
       }
     }
 
+    if (isSingleListing(slug, event.sourceUrl) && hiddenLocation(event.venueName)) {
+      await prisma.event.updateMany({
+        where: { sourceId, sourceUrl: event.sourceUrl, status: "PUBLISHED", mergedIntoId: null },
+        data: {
+          venueName: event.venueName,
+          venueAddress: null,
+          venueId: null,
+          latitude: null,
+          longitude: null,
+          neighborhood: null,
+          geocoded: false,
+        },
+      });
+    }
     const exactMatch = await prisma.event.findUnique({ where: { dedupeHash } });
     if (exactMatch) {
       await enrichExisting(exactMatch);
       continue;
+    }
+
+    if (isSingleListing(slug, event.sourceUrl)) {
+      const prior = await prisma.event.findFirst({
+        where: { sourceId, sourceUrl: event.sourceUrl },
+        orderBy: { updatedAt: "desc" },
+        select: { id: true, startDate: true, reviewed: true, mergedIntoId: true, status: true },
+      });
+      if (prior?.mergedIntoId || prior?.reviewed) continue;
+      if (prior && prior.status === "PUBLISHED" && sfDayKey(prior.startDate) !== sfDayKey(event.startDate)) {
+        // Keep the ID and saves for rescheduled events. Guard concurrent edits
+        // and leave collisions for review if another show occupies this slot.
+        const collision = await prisma.event.findFirst({ where: { id: { not: prior.id }, dedupeHash } });
+        if (!collision && !implausibleDateReason(event.startDate) && !sourceHold(slug, event)) {
+          await prisma.event.updateMany({
+            where: {
+              id: prior.id,
+              reviewed: false,
+              mergedIntoId: null,
+              startDate: prior.startDate,
+              status: "PUBLISHED",
+            },
+            data: {
+              startDate: event.startDate,
+              endDate: event.endDate ?? null,
+              allDay: event.allDay ?? false,
+              dedupeHash,
+            },
+          });
+        }
+        continue;
+      }
     }
 
     // Source URL dedup: two events on the same SF day sharing a specific (non-list-page) URL
@@ -735,10 +818,7 @@ async function scrapeSource(
       );
     }
 
-    const holdPending =
-      placeholderHold ||
-      dateHoldReason != null ||
-      (slug === "sflive" && /1015\.com\/events\//i.test(event.sourceUrl));
+    const holdPending = placeholderHold || dateHoldReason != null || sourceHold(slug, event);
 
     // Link to the normalized Venue table when the venue is known. Same matching
     // as geocodeEvent (pass slug so SFPL branch labels resolve for sfpl only).

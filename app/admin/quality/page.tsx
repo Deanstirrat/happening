@@ -1,3 +1,4 @@
+import { streetKey } from "@/lib/verifiedLocations";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import AdminNav from "../_components/AdminNav";
@@ -52,14 +53,14 @@ export default async function Quality({
     if (e.latitude && e.venueAddress && /^\d/.test(e.venueAddress)) {
       const key = [e.latitude, e.longitude].join(",");
       const streets = pins.get(key) ?? new Set<string>();
-      streets.add(e.venueAddress.toLowerCase().split(",")[0]);
+      streets.add(streetKey(e.venueAddress));
       pins.set(key, streets);
     }
   const sources = new Map<string, number>(),
     checks = new Map<string, number>();
   const flagged = events.flatMap((e) => {
     const issues = qualityIssues(e);
-    if ((pins.get([e.latitude, e.longitude].join(","))?.size ?? 0) > 2) issues.push("Shared street pin");
+    if ((pins.get([e.latitude, e.longitude].join(","))?.size ?? 0) > 1) issues.push("Shared street pin");
     if (!issues.length) return [];
     sources.set(e.source.slug, (sources.get(e.source.slug) ?? 0) + 1);
     for (const issue of issues) checks.set(issue, (checks.get(issue) ?? 0) + 1);

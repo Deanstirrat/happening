@@ -99,7 +99,7 @@ export class FolkYeahScraper extends BaseScraper {
       descEl.find("a[href]").each((_j, a) => {
         if (ticketUrl !== projectUrl) return false;
         const href = $(a).attr("href") ?? "";
-        if (href.startsWith("http")) {
+        if (/^https?:\/\/[^\s/]+\//i.test(href) && !/\s/.test(href)) {
           ticketUrl = href;
           return false;
         }
@@ -115,7 +115,7 @@ export class FolkYeahScraper extends BaseScraper {
       // Artist name: first ALL-CAPS strong (letters only) that isn't a ticket/presenter line
       let artistName = "";
       for (const s of strongs) {
-        if (s === "PURCHASE TICKETS HERE" || s === "TICKETS") continue;
+        if (/^(?:purchase |buy )?tickets?\b/i.test(s)) continue;
         if (/folkYEAH/i.test(s)) continue;
         const letters = s.replace(/[^a-zA-Z]/g, "");
         if (letters.length > 0 && letters === letters.toUpperCase()) {
@@ -138,7 +138,7 @@ export class FolkYeahScraper extends BaseScraper {
       }
 
       // Time: first strong containing "Doors", "Show", or "Gates"
-      let timeInfo = { hour: 20, minute: 0 };
+      let timeInfo: ReturnType<typeof parseShowTime> | undefined;
       for (const s of strongs) {
         if (/[Dd]oors|[Ss]how|[Gg]ates/i.test(s)) {
           timeInfo = parseShowTime(s);
@@ -174,11 +174,12 @@ export class FolkYeahScraper extends BaseScraper {
           const parsed = parseDate(dateStr);
           if (!parsed) continue;
           const year = parsed.year ?? this.resolveYear(parsed.month, parsed.day);
-          const startDate = sfDateFromLocal(year, parsed.month, parsed.day, timeInfo.hour, timeInfo.minute);
+          const startDate = sfDateFromLocal(year, parsed.month, parsed.day, timeInfo?.hour ?? 12, timeInfo?.minute ?? 0);
           if (startDate.getTime() < nowMs - 86_400_000) continue;
 
           events.push({
             title: artistName,
+            allDay: !timeInfo,
             startDate,
             sourceUrl: ticketUrl,
             venueName,
@@ -196,10 +197,11 @@ export class FolkYeahScraper extends BaseScraper {
         const month = parseInt(shortDateMatch[1]);
         const day = parseInt(shortDateMatch[2]);
         const year = this.resolveYear(month, day);
-        const startDate = sfDateFromLocal(year, month, day, timeInfo.hour, timeInfo.minute);
-        if (startDate.getTime() < nowMs - 86_400_000) {
+        const startDate = sfDateFromLocal(year, month, day, timeInfo?.hour ?? 12, timeInfo?.minute ?? 0);
+        if (startDate.getTime() >= nowMs - 86_400_000) {
           events.push({
             title: artistName,
+            allDay: !timeInfo,
             startDate,
             sourceUrl: ticketUrl,
             venueName,

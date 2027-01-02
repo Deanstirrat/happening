@@ -4,7 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { geocodeEvent } from "@/lib/geocode";
 import { resolveVenueId } from "@/lib/venueLink";
 import { categorizeEvent } from "@/lib/categorize";
-import { sfDayStart, sfDateFromLocal } from "@/lib/sfDate";
+import { sfDateFromLocal } from "@/lib/sfDate";
 import { decodeHtmlEntities } from "@/lib/decodeEntities";
 import {
   isVirtualEvent,
@@ -38,31 +38,6 @@ function startTimeOnly(timeRaw: string): string {
   return timeRaw.split(/\s*[-–]\s*/)[0].trim();
 }
 
-// Events ingested here are always near-future (we scrape daily, flyers advertise
-// weeks-to-months ahead). A parsed date landing far beyond that window almost
-// always means a wrong year — most often an LLM that "filled in" a year the flyer
-// never printed (see lib/extract.ts), which we'd otherwise trust because the
-// format carried an explicit year. Re-anchor such dates to the nearest sensible
-// occurrence instead of trusting the year blindly.
-const MAX_FUTURE_DAYS = 310;
-const MAX_PAST_DAYS = 60;
-
-function reanchorFarFuture(d: Date): Date {
-  const now = Date.now();
-  if ((d.getTime() - now) / 86400000 <= MAX_FUTURE_DAYS) return d;
-  const out = new Date(d);
-  // Step back whole years until the date is within the plausible-future window.
-  while ((out.getTime() - now) / 86400000 > MAX_FUTURE_DAYS) {
-    out.setFullYear(out.getFullYear() - 1);
-  }
-  // Don't overshoot into the distant past (e.g. a date that's genuinely ~11
-  // months out shouldn't get pulled back a full year).
-  if ((out.getTime() - now) / 86400000 < -MAX_PAST_DAYS) {
-    out.setFullYear(out.getFullYear() + 1);
-  }
-  return out;
-}
-
 function tryParse(str: string, fmt: string, refYear: number): Date | null {
   const parsed = parse(str.trim(), fmt, new Date(refYear, 0, 1));
   if (!isValid(parsed)) return null;
@@ -94,9 +69,7 @@ export function parseDate(dateRaw: string, timeRaw?: string | null): Date | null
         // Re-interpret the parsed components as SF local time so "11:30 AM"
         // from a user means 11:30 AM Pacific, not 11:30 AM UTC.
         if (startTime) {
-          // Re-anchor the wall-clock date before converting to a UTC instant so
-          // the SF local time is preserved across the year shift.
-          const anchored = reanchorFarFuture(result);
+          const anchored = result;
           return sfDateFromLocal(
             anchored.getFullYear(),
             anchored.getMonth() + 1,
@@ -105,7 +78,8 @@ export function parseDate(dateRaw: string, timeRaw?: string | null): Date | null
             anchored.getMinutes(),
           );
         }
-        return reanchorFarFuture(result);
+        const date = result;
+        return sfDateFromLocal(date.getFullYear(), date.getMonth() + 1, date.getDate(), 12, 0);
       }
     }
   }
@@ -114,8 +88,9 @@ export function parseDate(dateRaw: string, timeRaw?: string | null): Date | null
   const native = new Date(dateRaw);
   if (isValid(native)) {
     const diffDays = (native.getTime() - Date.now()) / 86400000;
-    if (diffDays < -60) native.setFullYear(currentYear + 1);
-    return reanchorFarFuture(native);
+    if (diffDays < -60 && !/\b\d{4}\b/.test(dateRaw)) native.setFullYear(currentYear + 1);
+    const date = native;
+    return sfDateFromLocal(date.getFullYear(), date.getMonth() + 1, date.getDate(), 12, 0);
   }
 
   return null;
@@ -219,13 +194,6 @@ export async function createEvent(fields: EventFields): Promise<CreateEventResul
   // If no time was provided, store at noon SF time to avoid UTC midnight landing
   // on the previous SF calendar day (e.g. 00:00 UTC = 5 PM PDT the day before).
   const noTimeProvided = !timeRaw?.trim();
-  if (noTimeProvided) {
-    const y = startDate.getFullYear();
-    const m = String(startDate.getMonth() + 1).padStart(2, "0");
-    const d = String(startDate.getDate()).padStart(2, "0");
-    const sfMidnight = sfDayStart(`${y}-${m}-${d}`);
-    startDate.setTime(sfMidnight.getTime() + 12 * 60 * 60 * 1000);
-  }
   // allDay is true if caller explicitly sets it, OR if no time was provided (and caller didn't override)
   const allDay = allDayField !== undefined ? allDayField : noTimeProvided;
 

@@ -1,3 +1,4 @@
+import { readListing } from "../sourceChecks";
 import axios from "axios";
 import * as cheerio from "cheerio";
 import { BaseScraper } from "./base";
@@ -85,6 +86,27 @@ export class SfliveScraper extends BaseScraper {
     // that second pass blew past the 30-min per-scraper timeout and crashed the
     // cron.
     const needsMeta = collected.filter((c) => !c.event.imageUrl || !c.event.description);
+    // Verify each unique venue permalink once before day-level deduplication.
+    const urls = [
+      ...new Set(
+        collected
+          .map((c) => c.event.sourceUrl)
+          .filter((u) => /^https:\/\/(www\.)?(1015\.com|themidwaysf\.com)\/events\//i.test(u)),
+      ),
+    ];
+    for (let i = 0; i < urls.length; i += 3) {
+      await Promise.all(
+        urls.slice(i, i + 3).map(async (url) => {
+          const html = await axios
+            .get<string>(url, { timeout: 8000, maxRedirects: 0, maxContentLength: 3000000 })
+            .then((r) => r.data)
+            .catch(() => "");
+          for (const { event } of collected.filter((c) => c.event.sourceUrl === url)) {
+            if (!html || !readListing(event, html)) event.tags = [...(event.tags ?? []), "source-conflict"];
+          }
+        }),
+      );
+    }
     for (let i = 0; i < needsMeta.length; i += this.IMAGE_CONCURRENCY) {
       const batch = needsMeta.slice(i, i + this.IMAGE_CONCURRENCY);
       await Promise.all(
@@ -102,6 +124,7 @@ export class SfliveScraper extends BaseScraper {
     // URL dedup would catch these, but deduping here avoids the redundant DB queries.
     const seen = new Set<string>();
     const deduped = collected.filter((c) => {
+      if (c.event.startDate < now || c.event.startDate > windowEnd) return false;
       const key = `${c.event.sourceUrl}::${sfDayKey(c.event.startDate)}`;
       if (seen.has(key)) return false;
       seen.add(key);

@@ -139,7 +139,7 @@ export function isBabyOrSeniorLibraryEvent(event: {
 const OUT_OF_AREA_CITIES = new Set([
   // South Bay & lower Peninsula (south of San Mateo)
   "san jose", "san jose ca", "santa clara", "sunnyvale", "mountain view",
-  "palo alto", "east palo alto", "menlo park", "redwood city", "san carlos",
+  "palo alto", "east palo alto", "menlo park", "meno park", "arcata", "laytonville", "laytoneville", "pioneertown", "redwood city", "san carlos",
   "belmont", "foster city", "atherton", "woodside", "portola valley",
   "los altos", "los altos hills", "saratoga", "cupertino", "campbell",
   "los gatos", "milpitas", "gilroy", "morgan hill", "half moon bay", "stanford",

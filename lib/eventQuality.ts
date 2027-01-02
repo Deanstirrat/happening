@@ -1,3 +1,4 @@
+import { hiddenLocation } from "./sourceChecks";
 import { sfDayKey, sfHourOf } from "./sfDate";
 import { genericPin, streetMatch } from "./verifiedLocations";
 
@@ -16,6 +17,7 @@ interface RecordToCheck {
 export function qualityIssues(e: RecordToCheck, now = new Date()) {
   const issues: string[] = [];
   const { startDate: start, endDate: end, latitude: lat, longitude: lon } = e;
+  if (e.tags.includes("source-conflict")) issues.push("Source conflict");
   if (end && end < start) issues.push("Reversed range");
   if (end && +end === +start) issues.push("Zero duration");
   if (e.tags.includes("check-end")) issues.push("Invalid end withheld");
@@ -31,7 +33,7 @@ export function qualityIssues(e: RecordToCheck, now = new Date()) {
   )
     issues.push("Schedule conflict");
   if (lat == null || lon == null) {
-    if (!/^(tba|online|private location|to be announced)/i.test(e.venueName ?? ""))
+    if (!hiddenLocation(e.venueName))
       issues.push("Missing pin");
   } else {
     if (genericPin(lat, lon)) issues.push("Generic pin");

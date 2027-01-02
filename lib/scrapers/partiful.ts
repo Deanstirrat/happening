@@ -120,7 +120,7 @@ export class PartifulScraper extends BaseScraper {
       // Extract lat/lng from Apple Maps URL: sll=37.77,-122.41
       let latitude: number | undefined;
       let longitude: number | undefined;
-      if (maps?.appleMapsUrl) {
+      if (maps?.appleMapsUrl && venueName && !/location (?:will be sent|to be announced)/i.test(venueName)) {
         const sllMatch = maps.appleMapsUrl.match(/sll=([-\d.]+),([-\d.]+)/);
         if (sllMatch) {
           latitude = parseFloat(sllMatch[1]);

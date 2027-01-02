@@ -1,3 +1,4 @@
+import { hiddenLocation } from "./sourceChecks";
 import { genericPin, streetMatch, cleanAddress } from "./verifiedLocations";
 import pThrottle from "p-throttle";
 import type { ScrapedEvent } from "./types";
@@ -24,18 +25,24 @@ const throttledFetch = pThrottle({ limit: 1, interval: 1100 })(async (url: strin
 
 export async function geocodeEvent(event: ScrapedEvent, sourceSlug?: string): Promise<GeoResult> {
   const empty = { latitude: null, longitude: null, neighborhood: null };
-  if (/^(private location|to be announced|tba|online)\b/i.test(event.venueName ?? "")) return empty;
+  if (hiddenLocation(event.venueName)) return empty;
   const match = streetMatch(event.venueName, event.venueAddress);
   if (match) {
     const [, latitude, longitude] = match;
     return { latitude, longitude, neighborhood: detectNeighborhood(latitude, longitude) };
   }
+  if (sourceSlug === "partiful" && (!event.venueAddress || !/^\d+\s/.test(event.venueAddress))) return empty;
   // If scraper already provided coordinates (Eventbrite, Meetup, RA), use them —
   // unless they're a known placeholder (e.g. RA's rounded 38,-122 fallback), in
   // which case fall through to geocode from the venue name/address instead.
   if (
     event.latitude != null &&
     event.longitude != null &&
+    !(
+      (sourceSlug === "partiful" || sourceSlug === "residentadvisor") &&
+      Number(event.latitude.toFixed(2)) === event.latitude &&
+      Number(event.longitude.toFixed(2)) === event.longitude
+    ) &&
     !genericPin(Number(event.latitude), Number(event.longitude)) &&
     !isPlaceholderCoord(Number(event.latitude), Number(event.longitude))
   ) {
